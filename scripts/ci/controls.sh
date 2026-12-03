@@ -24,17 +24,21 @@ CTL_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ctl_log() { adb logcat -d -v threadtime -s axrossamp:V 2>/dev/null | tr -d '\r'; }
 ctl_layout() { ctl_log | grep "layout: screen" | tail -n 1 | sed 's/.*layout: /layout: /'; }
 ctl_last() { ctl_log | grep -F -- "tap: $1" | tail -n 1; }
-ctl_density() { adb shell wm density | tr -d '\r' | sed -n 's/.*: \([0-9]*\)$/\1/p' | tail -1; }
+# (adb shell passes its stdin on to the device: every adb shell here reads
+# /dev/null - in a pipeline it swallowed the layout line meant for the check)
+ctl_density() { adb shell wm density </dev/null | tr -d '\r' | sed -n 's/.*: \([0-9]*\)$/\1/p' | tail -1; }
 ctl_problem() {
-    say "layout problem ($CTL_LABEL): $*"
+    # (on stderr: callers send ctl_verify's coordinates to /dev/null, never
+    # the reason it failed)
+    say "layout problem ($CTL_LABEL): $*" >&2
     echo "$CTL_LABEL: $*" >> "$OUT/layout-report.txt"
     CTL_FAILED=1
 }
 
 ctl_rotate() {
-    adb shell settings put system accelerometer_rotation 0 >/dev/null 2>&1
-    adb shell settings put system user_rotation "$1" >/dev/null 2>&1
-    adb shell wm user-rotation lock "$1" >/dev/null 2>&1 || true
+    adb shell settings put system accelerometer_rotation 0 </dev/null >/dev/null 2>&1
+    adb shell settings put system user_rotation "$1" </dev/null >/dev/null 2>&1
+    adb shell wm user-rotation lock "$1" </dev/null >/dev/null 2>&1 || true
     sleep 4
 }
 
@@ -43,8 +47,9 @@ ctl_where() { echo "$CTL_COORDS" | awk -v n="$1" '$1 == n { print $2, $3 }'; }
 
 # Checks the layout now for the controls named; CTL_COORDS: their centres.
 ctl_verify() {
-    local out rc=0
-    out=$(ctl_layout | python3 -I "$CTL_ROOT/scripts/ci/layout_check.py" "$(ctl_density)" "$@" 2>"$OUT/.layout-errors") || rc=$?
+    local out rc=0 density
+    density=$(ctl_density)
+    out=$(ctl_layout | python3 -I "$CTL_ROOT/scripts/ci/layout_check.py" "$density" "$@" 2>"$OUT/.layout-errors") || rc=$?
     CTL_COORDS=$out
     if [ "$rc" -ne 0 ]; then
         while read -r reason; do ctl_problem "$reason"; done < "$OUT/.layout-errors"
@@ -57,15 +62,15 @@ ctl_verify() {
 # The bottom panel shown (a tap on the picture shows or hides it).
 ctl_show_controls() {
     local size w h tries=0
-    size=$(adb shell wm size | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
+    size=$(adb shell wm size </dev/null | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\)$/\1 \2/p' | tail -1)
     read -r w h <<< "$size"
     while [ "$tries" -lt 3 ]; do
         ctl_layout | grep -q " play=" && return 0
         # (the screen as it is turned: wm size is the natural one)
-        if [ "$(adb shell settings get system user_rotation | tr -d '\r')" = 1 ] || [ "$(adb shell settings get system user_rotation | tr -d '\r')" = 3 ]; then
-            adb shell input tap $((h / 2)) $((w / 2))
+        if [ "$(adb shell settings get system user_rotation </dev/null | tr -d '\r')" = 1 ] || [ "$(adb shell settings get system user_rotation </dev/null | tr -d '\r')" = 3 ]; then
+            adb shell input tap $((h / 2)) $((w / 2)) </dev/null
         else
-            adb shell input tap $((w / 2)) $((h / 2))
+            adb shell input tap $((w / 2)) $((h / 2)) </dev/null
         fi
         sleep 2
         tries=$((tries + 1))
@@ -81,7 +86,7 @@ ctl_tap() {
     [ -n "$at" ] || { ctl_problem "$name: nowhere to tap"; return 1; }
     before=$(ctl_last "$expect")
     # shellcheck disable=SC2086
-    adb shell input tap $at
+    adb shell input tap $at </dev/null
     while [ "$waited" -lt 6 ]; do
         sleep 1
         after=$(ctl_last "$expect")
@@ -138,22 +143,22 @@ ctl_check() {
                     # (the panel: its Close inside the safe area, clear of the top bar)
                     ctl_verify faces folder files close >/dev/null
                     adb exec-out screencap -p > "$OUT/rot-$CTL_LABEL-about.png" 2>/dev/null || true
-                    adb shell input keyevent KEYCODE_BACK
+                    adb shell input keyevent KEYCODE_BACK </dev/null
                     sleep 1
                 fi
             fi
-            adb shell input keyevent KEYCODE_BACK
+            adb shell input keyevent KEYCODE_BACK </dev/null
             sleep 2
         fi
         # the folder picker, and back
         ctl_show_controls; ctl_verify faces folder files >/dev/null
         if ctl_tap folder; then
             sleep 3
-            adb shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" | grep -q -i documentsui \
+            adb shell dumpsys window </dev/null 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" | grep -q -i documentsui \
                 || ctl_problem "folder: no picker in front"
-            adb shell input keyevent KEYCODE_BACK
+            adb shell input keyevent KEYCODE_BACK </dev/null
             sleep 3
-            adb shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus" | grep -q "$PACKAGE" \
+            adb shell dumpsys window </dev/null 2>/dev/null | grep -E "mCurrentFocus" | grep -q "$PACKAGE" \
                 || ctl_problem "the app is not back in front after the picker"
         fi
     fi

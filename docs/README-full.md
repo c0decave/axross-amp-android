@@ -78,6 +78,9 @@ run in CI, but are not a promise.
 
 - Swiping the app away from the recent apps ends it, the music too (the
   player lives with the activity's process: see docs/ARCHITECTURE.md).
+  For the same reason, switching the navigation mode (or, on Android 12+,
+  a wallpaper that changes the system's colours) starts the app afresh:
+  the list and the place come back, paused.
 - No media library (MediaStore), no shuffle or repeat in the screen yet;
   the face is not remembered between starts.
 - No equalizer, playlists, internet radio, settings, colour schemes other

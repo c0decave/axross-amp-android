@@ -183,7 +183,8 @@ sizes() {
     echo "tall 1080x2400 420"
     echo "tablet 1600x2560 320"
 }
-while read -r name size dpi; do
+# (the list on fd 3: adb shell reads stdin and ate the sizes after the first)
+while read -r name size dpi <&3; do
     say "size $name: $size at $dpi dpi"
     adb shell wm size "$size"
     adb shell wm density "$dpi"
@@ -194,20 +195,23 @@ while read -r name size dpi; do
     ctl_rotate 1; ctl_check "$name-landscape-2" || true
     ctl_rotate 3; ctl_check "$name-landscape-other-side" || true
     ctl_rotate 0
-done < <(sizes)
+done 3< <(sizes)
 adb shell wm size reset
 adb shell wm density reset
 for overlay in com.android.internal.systemui.navbar.threebutton com.android.internal.display.cutout.emulation.tall; do
     label=${overlay##*.}
     say "the size of the Pixel 6 with $overlay"
+    # (an overlay is a change no manifest can list: the app starts afresh in
+    # a new process - MainActivity.onDestroy - with the list, paused)
     adb shell cmd overlay enable "$overlay" >/dev/null 2>&1 || { say "no overlay $overlay"; continue; }
-    sleep 6
+    sleep 10
+    adb logcat -d -s axrossamp:V | tr -d '\r' | grep -E "made anew|restored:" | tail -n 2
     ctl_rotate 0; ctl_check "$label-portrait" taps || true
     ctl_rotate 1; ctl_check "$label-landscape" taps || true
     ctl_rotate 3; ctl_check "$label-landscape-other-side" taps || true
     ctl_rotate 0; ctl_check "$label-portrait-2" || true
     adb shell cmd overlay disable "$overlay" >/dev/null 2>&1
-    sleep 4
+    sleep 10
 done
 ctl_rotate 0
 adb shell wm user-rotation lock 0 >/dev/null 2>&1

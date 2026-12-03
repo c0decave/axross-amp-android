@@ -28,6 +28,8 @@
 #     link in About going to the browser only when tapped; turned while
 #     playing and while paused: the same process, playback not opened
 #     again, the position and the state kept;
+#   - the navigation mode switched and back (an overlay: the activity is
+#     made anew by Android): the app back by itself, the list restored;
 #   - a monkey: random touches and keys within the app, seed logged;
 #   - all of it offline (airplane mode, no Wi-Fi, no mobile data), and the
 #     app with no network permission, no socket, not in the inet group.
@@ -311,6 +313,48 @@ rotation_keeps_state() {
     media_key KEYCODE_MEDIA_PLAY
     wait_state 3 5 || { say "the play key did not play after the turns"; return 1; }
     healthy "the turns while playing and paused" || return 1
+}
+
+# A configuration change no manifest can list: the navigation mode switched
+# (an overlay of the system's; Android 10+), and back. The activity is made
+# anew by Android; the app must come back by itself in a new process with
+# the list and the place restored (MainActivity.onDestroy) - before, it was
+# simply gone.
+overlay_change() {
+    local nav=com.android.internal.systemui.navbar.threebutton list on undo step
+    list=$(adb shell cmd overlay list android 2>/dev/null | tr -d '\r')
+    printf '%s\n' "$list" | grep -q "$nav" || { say "no navigation overlay here (API $API): skipped"; return 0; }
+    if printf '%s\n' "$list" | grep -q "\[x\] $nav"; then on=disable; undo=enable; else on=enable; undo=disable; fi
+    for step in "$on" "$undo"; do
+        local old waited=0
+        old=$(app_pid)
+        say "the navigation mode changed ($step $nav): the app comes back in a new process"
+        adb logcat -c
+        adb shell cmd overlay "$step" "$nav" >/dev/null 2>&1
+        while :; do
+            sleep 1
+            waited=$((waited + 1))
+            local now
+            now=$(app_pid)
+            if [ -n "$now" ] && [ "$now" != "$old" ] && app_log | grep -q "restored:"; then
+                break
+            fi
+            if [ "$waited" -ge 40 ]; then
+                if [ "$(app_pid)" = "$old" ]; then
+                    say "(the activity was not made anew: nothing to check)"
+                    break
+                fi
+                say "the app did not come back after the overlay change (process ${now:-gone})"
+                app_log | grep -E "made anew|destroyed|starting|restored" | tail -n 5
+                return 1
+            fi
+        done
+        sleep 3
+        app_log | grep -E "made anew|restored:|first frame" | tail -n 3
+        adb shell dumpsys activity activities | grep -q "mResumedActivity.*$PACKAGE\|ResumedActivity.*$PACKAGE" \
+            || { say "the app is not in front after the overlay change"; return 1; }
+        healthy "the overlay change ($step)" || return 1
+    done
 }
 
 start_activity() {
@@ -605,6 +649,9 @@ PY
     app_log | grep "restored:" | tail -n 1
     pid=$(app_pid)
     healthy "the restarts" || return 1
+
+    overlay_change || return 1
+    pid=$(app_pid)
 
     if [ "${API:-0}" -ge 31 ]; then
         say "bold text on and off (no new activity: the same process)"

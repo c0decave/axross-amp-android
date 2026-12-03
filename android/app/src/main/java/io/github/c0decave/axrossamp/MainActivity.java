@@ -97,11 +97,26 @@ public final class MainActivity extends NativeActivity {
      * an android_main that never returns (winit 0.30 ignores Destroy) - the
      * main thread blocked for good, an ANR. The next start is a fresh
      * process.
+     *
+     * Destroyed only to be made anew - a configuration change no manifest
+     * can list: an overlay, which is what switching between gesture and
+     * three-button navigation is, or the system colours a new wallpaper
+     * brings on Android 12 and later - Android would create the activity
+     * again in this process, which is ending. It is started afresh in a new
+     * process instead, as for a second activity (onCreate): the list and
+     * the place in the track, saved when the activity was stopped, come
+     * back, paused. Without this the app was simply gone, its music too.
      */
     @Override
     protected void onDestroy() {
         bridge.stopWatchdog();
         bridge.release();
+        if (isChangingConfigurations()) {
+            Log.i("axrossamp", "the activity is made anew (a change no manifest can list): started afresh in a new process");
+            Intent again = new Intent(this, MainActivity.class);
+            again.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(again);
+        }
         Log.i("axrossamp", "the activity is destroyed: the process ends");
         Process.killProcess(Process.myPid());
         super.onDestroy();

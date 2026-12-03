@@ -16,19 +16,35 @@ About; the buttons checked in portrait and landscape.
   network permission and opens no connection. Back or Close returns to the
   list.
 - **Rotation, checked** (a user's question: what happens to the buttons
-  between portrait and landscape). Nothing was broken: the activity
-  handles every configuration change itself, so turning the phone neither
-  restarts the activity nor the music, and the layout is computed from
-  the safe area each frame. CI now proves it on every push in the
-  emulators (API 28, 34, 36): the debug APK logs where each control is
-  drawn, and `scripts/ci/controls.sh` checks every control inside the safe
-  area, at least 48 dp, none overlapping, and taps each one in portrait
-  and landscape (play / pause, 15 s back and on, the seek bar, previous,
-  next, Faces, About, Folder); About and the list of faces are turned
-  while open; turned six times while playing and four times while paused,
-  the process, the track, the position and the state are kept and the
-  track is not opened again. The screenshots job runs the same checks at
-  four screen sizes, with three-button navigation and a display cutout.
+  between portrait and landscape). Turning the phone neither restarts the
+  activity nor the music (the activity handles every configuration change
+  itself). But the new checks in the emulator found three faults, fixed:
+  - **On a short screen in landscape, Faces, Folder and Files did not
+    react**: the bottom panel's shade reached over the top bar and took
+    their taps (a safe area under about 270 points high: a small phone, or
+    a larger display size). The shade now ends below the top bar, and
+    where the height is short the title lines are left out so that the
+    controls fit whole below the bar.
+  - On a narrow screen (under 272 points) the five round buttons were
+    wider than their row and ran into the edges: the gaps between them
+    now shrink first.
+  - Switching the navigation mode (gesture / three buttons) - or, on
+    Android 12+, a wallpaper whose colours change the system's - is a
+    change no manifest can list: Android makes the activity anew, and the
+    app simply vanished, its music too. It now comes back by itself in a
+    new process with the list and the place restored, paused.
+  CI proves it on every push in the emulators (API 28, 34, 36): the debug
+  APK logs where each control is drawn, and `scripts/ci/controls.sh`
+  checks every control inside the safe area, at least 48 dp, none
+  overlapping, and taps each one in portrait and landscape (play / pause,
+  15 s back and on, the seek bar, previous, next, Faces, About, Folder);
+  About and the list of faces are turned while open; turned six times
+  while playing and four times while paused, the process, the track, the
+  position and the state are kept and the track is not opened again; the
+  navigation mode is switched and back. Unit tests sweep the panel's
+  layout over screen sizes from 240 to 1400 points. The screenshots job
+  runs the checks at four screen sizes, with three-button navigation and
+  a display cutout.
 - Supply chain: pin-project-lite 0.2.19 (0.2.17 is yanked: crates.io
   yanked 0.2.7-0.2.18 for a soundness fix), here and in the axross-amp
   submodule's lock and reviewed baseline (the entry reviewed for

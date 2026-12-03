@@ -629,11 +629,14 @@ impl Screen {
     }
 
     fn bottom_panel(&mut self, ui: &mut Ui, screen: Rect, safe: Rect) {
-        let height = 28.0 + 22.0 + TOUCH + BUTTON + 28.0;
-        let panel = Rect::from_min_max(pos2(safe.min.x, safe.max.y - height), safe.max);
+        let layout = panel_layout(safe);
+        let panel = layout.panel;
+        // (the shade's top - and with it the ground that keeps a touch off
+        // the picture - never over the top bar: on a short screen in
+        // landscape it covered Faces, Folder and Files and took their taps)
         shade(
             ui,
-            Rect::from_min_max(pos2(screen.min.x, panel.min.y - 24.0), screen.max),
+            Rect::from_min_max(pos2(screen.min.x, layout.shade_top), screen.max),
             false,
         );
         let inner = panel.shrink2(vec2(16.0, 8.0));
@@ -653,11 +656,18 @@ impl Screen {
             .find(|s| !s.is_empty())
             .cloned()
             .unwrap_or_default();
-        let line = Rect::from_min_size(inner.min, vec2(inner.width(), 28.0));
-        one_line(ui, line, &first, 19.0, TEXT);
-        let line = line.translate(vec2(0.0, 28.0));
-        let line = Rect::from_min_size(line.min, vec2(inner.width(), 22.0));
-        one_line(ui, line, &second, 14.0, DIM);
+        // (no room for them - a short screen in landscape: the title and
+        // the line under it are left out, the controls stay whole)
+        let line = if layout.lines {
+            let line = Rect::from_min_size(inner.min, vec2(inner.width(), 28.0));
+            one_line(ui, line, &first, 19.0, TEXT);
+            let line = line.translate(vec2(0.0, 28.0));
+            let line = Rect::from_min_size(line.min, vec2(inner.width(), 22.0));
+            one_line(ui, line, &second, 14.0, DIM);
+            line
+        } else {
+            Rect::from_min_size(inner.min, vec2(inner.width(), 0.0))
+        };
 
         // the seek bar between the time gone and the track's length
         let row = Rect::from_min_size(pos2(inner.min.x, line.max.y), vec2(inner.width(), TOUCH));
@@ -728,8 +738,7 @@ impl Screen {
         // previous, 15 s back, play or pause, 15 s on, next: five round
         // buttons, as large as the width lets them be (never under 48)
         let centre = pos2(inner.center().x, row.max.y + 4.0 + BUTTON / 2.0);
-        let size = ((inner.width() - 4.0 * 8.0) / 5.0).clamp(TOUCH, BUTTON);
-        let step = size + ((inner.width() - 5.0 * size) / 4.0).clamp(8.0, 24.0);
+        let (size, step) = transport_row(inner.width());
         let enabled = self.player.has_tracks();
         let at =
             |k: f32| Rect::from_center_size(pos2(centre.x + k * step, centre.y), Vec2::splat(size));
@@ -1223,6 +1232,53 @@ fn check_gpu(
     rx
 }
 
+/// Where the bottom panel goes in the safe area, below the top bar (both
+/// are shown together).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelLayout {
+    pub panel: Rect,
+    /// The title and the line under it: only where there is room.
+    pub lines: bool,
+    /// Where the panel's shade (and the ground under it) begins.
+    pub shade_top: f32,
+}
+
+/// The top bar's height (Faces, Folder, Files): its buttons and a margin.
+pub const TOP_BAR: f32 = TOUCH + 16.0;
+const PANEL_LINES: f32 = 28.0 + 22.0;
+const PANEL_CONTROLS: f32 = TOUCH + BUTTON + 28.0;
+
+/// The bottom panel in `safe`: with the title lines where the safe area is
+/// tall enough for them below the top bar, without them where not (a short
+/// screen in landscape); its shade never reaches over the top bar.
+pub fn panel_layout(safe: Rect) -> PanelLayout {
+    let bar_bottom = safe.min.y + TOP_BAR;
+    let full = PANEL_LINES + PANEL_CONTROLS;
+    let lines = safe.max.y - full >= bar_bottom;
+    let height = if lines { full } else { PANEL_CONTROLS };
+    let panel = Rect::from_min_max(pos2(safe.min.x, safe.max.y - height), safe.max);
+    PanelLayout {
+        panel,
+        lines,
+        shade_top: (panel.min.y - 24.0).max(bar_bottom),
+    }
+}
+
+/// The five round buttons in a row `width` points wide: their size (48 to
+/// 64) and the step from one centre to the next. The gaps (8 to 24) shrink
+/// before the row would be wider than `width`.
+pub fn transport_row(width: f32) -> (f32, f32) {
+    let size = ((width - 4.0 * 8.0) / 5.0).clamp(TOUCH, BUTTON);
+    let gap = ((width - 5.0 * size) / 4.0).clamp(0.0, 24.0);
+    // (8 where it fits: the old rule; less only where it must)
+    let gap = if width - 5.0 * size >= 4.0 * 8.0 {
+        gap.max(8.0)
+    } else {
+        gap
+    };
+    (size, size + gap)
+}
+
 /// `screen` without the insets (left, top, right, bottom, in points); never
 /// smaller than nothing, whatever the insets say.
 pub fn safe_rect(screen: Rect, insets: [f32; 4]) -> Rect {
@@ -1506,6 +1562,53 @@ fn seek_bar(ui: &mut Ui, rect: Rect, fraction: f32, enabled: bool) -> (Option<f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bottom_panel_never_lies_under_the_top_bar() {
+        // (portrait and landscape, a small phone to a tablet; the short
+        // landscape that broke Faces / Folder / Files: 274 x 488 points
+        // turned, a status bar of 18)
+        for width in (240..=1400).step_by(17) {
+            for height in (200..=1400).step_by(13) {
+                let safe = Rect::from_min_max(pos2(0.0, 18.0), pos2(width as f32, height as f32));
+                let layout = panel_layout(safe);
+                let bar_bottom = safe.min.y + TOP_BAR;
+                assert!(
+                    layout.shade_top >= bar_bottom,
+                    "{width}x{height}: {layout:?}"
+                );
+                assert!(layout.panel.max.y <= safe.max.y);
+                if safe.height() >= TOP_BAR + PANEL_CONTROLS {
+                    // (the controls themselves below the bar)
+                    assert!(
+                        layout.panel.min.y >= bar_bottom,
+                        "{width}x{height}: {layout:?}"
+                    );
+                }
+                if safe.height() >= TOP_BAR + PANEL_LINES + PANEL_CONTROLS {
+                    assert!(layout.lines, "{width}x{height}");
+                }
+            }
+        }
+        let short = panel_layout(Rect::from_min_max(pos2(26.0, 18.0), pos2(488.0, 256.0)));
+        assert!(!short.lines);
+        assert!(short.shade_top >= 18.0 + TOP_BAR);
+    }
+
+    #[test]
+    fn the_five_buttons_fit_their_row() {
+        for width in 240..=1400 {
+            let width = width as f32;
+            let (size, step) = transport_row(width);
+            assert!((TOUCH..=BUTTON).contains(&size), "{width}: {size}");
+            assert!(step >= size, "{width}: overlapping");
+            // (the row: four steps and one button)
+            assert!(4.0 * step + size <= width + 0.01, "{width}: {size} {step}");
+        }
+        // (as before where there was room: 8 between them at least)
+        let (size, step) = transport_row(400.0);
+        assert!(step - size >= 8.0);
+    }
 
     #[test]
     fn the_safe_area_is_the_screen_without_the_insets() {
