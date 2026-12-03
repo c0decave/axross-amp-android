@@ -36,9 +36,11 @@ About; the buttons checked in portrait and landscape.
     front, a small helper in a process of its own starts it afresh once
     the old process is gone, and the music plays on if it played (at most
     three times a minute); in the background the app never pops up over
-    another app - it ends quietly with its place kept and offers "tap to
-    play on" in a notification. Tested in CI's emulators only (see
-    below); not yet on a phone.
+    another app: where Android makes it anew there (seen on Android 9) it
+    ends quietly with its place kept and offers "tap to play on" in a
+    notification; where it does not (Android 14 and 16) the music plays
+    on, and the restart comes when the app is brought to the front.
+    Tested in CI's emulators only (see below); not yet on a phone.
   - Back out of the list of faces or About counts as a touch: the
     controls under it no longer left at once when the last touch was more
     than a few seconds ago.

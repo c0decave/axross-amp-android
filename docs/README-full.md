@@ -82,8 +82,9 @@ promise.
   For the same reason, switching the navigation mode (or, on Android 12+,
   a wallpaper that changes the system's colours) ends the player's
   process: in front, the app starts afresh by itself and plays on; in the
-  background it ends quietly (never popping up over another app), keeps
-  its place and offers "tap to play on" in a notification. Work in
+  background it never pops up over another app - it either plays on
+  until it is brought to the front (then the restart) or ends quietly,
+  keeps its place and offers "tap to play on" in a notification. Work in
   progress: tested in CI's emulators, not yet on phones.
 - The system's font size and right-to-left languages are not followed
   (egui draws at fixed sizes, left to right).
