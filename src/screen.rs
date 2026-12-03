@@ -1062,10 +1062,15 @@ impl Screen {
         // Back: out of the list of faces, else out of the app (to the home
         // screen; the activity stays as it is)
         if ui.input(|i| i.key_pressed(egui::Key::BrowserBack) || i.key_pressed(egui::Key::Escape)) {
+            // (closing a panel counts as a touch: the controls under it stay
+            // their few seconds, they do not leave at once because the last
+            // touch was a while ago)
             if self.about_open {
                 self.about_open = false;
+                self.touched = now;
             } else if self.faces_open {
                 self.faces_open = false;
+                self.touched = now;
             } else {
                 platform::leave();
             }

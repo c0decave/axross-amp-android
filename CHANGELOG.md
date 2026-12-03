@@ -33,6 +33,9 @@ About; the buttons checked in portrait and landscape.
     change no manifest can list: Android makes the activity anew, and the
     app simply vanished, its music too. It now comes back by itself in a
     new process with the list and the place restored, paused.
+  - Back out of the list of faces or About counts as a touch: the
+    controls under it no longer left at once when the last touch was more
+    than a few seconds ago.
   CI proves it on every push in the emulators (API 28, 34, 36): the debug
   APK logs where each control is drawn, and `scripts/ci/controls.sh`
   checks every control inside the safe area, at least 48 dp, none
@@ -82,7 +85,7 @@ About; the buttons checked in portrait and landscape.
   (`-arm64-v8a-debug.apk`, in the same SHA256SUMS): debuggable, more in its
   log, installed beside the release.
 - The licence list in the APK is made for the Android build again (no
-  network crates since 0.1.1).
+  network crates since 0.1.1), with pin-project-lite 0.2.19.
 
 ## 0.1.1 - 2026-11-27
 

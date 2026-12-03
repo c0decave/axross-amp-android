@@ -80,18 +80,34 @@ ctl_show_controls() {
 
 # Taps control $1 (or the point "$2 $3") and waits for "tap: $4" (default $1).
 ctl_tap() {
-    local name=$1 at expect=${4:-$1} before after waited=0
-    at=${2:+$2 $3}
-    [ -n "$at" ] || at=$(ctl_where "$name")
-    [ -n "$at" ] || { ctl_problem "$name: nowhere to tap"; return 1; }
-    before=$(ctl_last "$expect")
-    # shellcheck disable=SC2086
-    adb shell input tap $at </dev/null
-    while [ "$waited" -lt 6 ]; do
-        sleep 1
-        after=$(ctl_last "$expect")
-        [ -n "$after" ] && [ "$after" != "$before" ] && return 0
-        waited=$((waited + 1))
+    local name=$1 at expect=${4:-$1} before after waited try screen_before
+    for try in 1 2; do
+        at=${2:+$2 $3}
+        [ -n "$at" ] || at=$(ctl_where "$name")
+        [ -n "$at" ] || { ctl_problem "$name: nowhere to tap"; return 1; }
+        before=$(ctl_last "$expect")
+        screen_before=$(ctl_log | grep "layout: screen" | tail -n 1)
+        # shellcheck disable=SC2086
+        adb shell input tap $at </dev/null
+        waited=0
+        while [ "$waited" -lt 6 ]; do
+            sleep 1
+            after=$(ctl_last "$expect")
+            [ -n "$after" ] && [ "$after" != "$before" ] && return 0
+            waited=$((waited + 1))
+        done
+        # (the screen changed under the tap - the controls leave by
+        # themselves after 6 s of music without a touch, and a tap on the
+        # picture brings them back: once more, with them shown)
+        # (not for About, Close or the link: over the list, where a tap on
+        # the picture would close it)
+        if [ "$try" = 1 ] && [ "$name" != about ] && [ "$name" != close ] && [ "$name" != link ] \
+            && [ "$(ctl_log | grep "layout: screen" | tail -n 1)" != "$screen_before" ]; then
+            say "($name: the controls had changed under the tap - once more)"
+            ctl_show_controls && ctl_verify "$name" >/dev/null || break
+            continue
+        fi
+        break
     done
     ctl_problem "$name: a tap at $at did nothing (no \"tap: $expect\")"
     return 1

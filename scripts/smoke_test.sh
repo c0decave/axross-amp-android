@@ -268,6 +268,13 @@ about() {
     sleep 2
     no_network || return 1
     healthy "the link" || return 1
+    # (a browser may take the audio focus - API 26's web view shell does as
+    # it crashes - and losing it pauses the music, as for any other player)
+    if [ "$(session_state)" = 2 ]; then
+        say "(the browser took the audio focus: paused, played on)"
+        media_key KEYCODE_MEDIA_PLAY
+        wait_state 3 5 || { say "the play key did not play after the link"; return 1; }
+    fi
     # (out of About and the list - as far as they are still open)
     backs=0
     while ctl_layout | grep -q " close=\| about=" && [ "$backs" -lt 3 ]; do
