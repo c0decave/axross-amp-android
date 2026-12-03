@@ -104,7 +104,11 @@ There is no playlist view either: the list is the folder or the files picked.
 
 | The player | With the cover | The list of faces |
 |:---:|:---:|:---:|
-| <img src="screenshots/player.png" width="240" alt="The player: title, artist and album, the seek bar, previous, 15 s back, pause, 15 s on, next, over the spectrum"> | <img src="screenshots/player-cover.png" width="240" alt="The player over the cover face: the track's cover (a sun over a grid) in a ring of light"> | <img src="screenshots/faces-list.png" width="240" alt="The list of faces, grouped: Spectrum, Mirrored spectrum, Radial spectrum and more"> |
+| <img src="screenshots/player.png" width="240" alt="The player: title, artist and album, the seek bar, previous, 15 s back, pause, 15 s on, next, over the spectrum"> | <img src="screenshots/player-cover.png" width="240" alt="The player over the cover face: the track's cover (a sun over a grid) in a ring of light"> | <img src="screenshots/faces-list.png" width="240" alt="The list of faces, grouped, with the About button at its top right"> |
+
+| About |
+|:---:|
+| <img src="screenshots/about.png" width="240" alt="About: the author's words, the version, the licence, links that open in the browser"> |
 
 | Mirrored spectrum | Radial spectrum | Particle columns |
 |:---:|:---:|:---:|

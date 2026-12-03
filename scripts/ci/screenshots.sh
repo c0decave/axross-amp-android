@@ -206,6 +206,13 @@ for overlay in com.android.internal.systemui.navbar.threebutton com.android.inte
     adb shell cmd overlay enable "$overlay" >/dev/null 2>&1 || { say "no overlay $overlay"; continue; }
     sleep 10
     adb logcat -d -s axrossamp:V | tr -d '\r' | grep -E "made anew|restored:" | tail -n 2
+    if [ -z "$(adb shell pidof "$PACKAGE" </dev/null | tr -d '\r')" ]; then
+        # (told, and the layout still checked: started by hand)
+        say "the app did not come back by itself after $overlay"
+        echo "$label: the app did not come back by itself after the overlay change" >> "$OUT/layout-report.txt"
+        adb shell am start -W -n "$PACKAGE/$ACTIVITY" </dev/null >/dev/null
+        sleep 6
+    fi
     ctl_rotate 0; ctl_check "$label-portrait" taps || true
     ctl_rotate 1; ctl_check "$label-landscape" taps || true
     ctl_rotate 3; ctl_check "$label-landscape-other-side" taps || true

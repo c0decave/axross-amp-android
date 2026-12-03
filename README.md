@@ -21,14 +21,14 @@ compiled for Android, with a touch screen around it.
 
 ## Screenshots
 
-| The player | With the cover | The list of faces |
+| The player | The list of faces | About |
 |:---:|:---:|:---:|
-| <img src="docs/screenshots/player.png" width="240" alt="The player: title, artist and album, the seek bar, previous, 15 s back, pause, 15 s on, next, over the spectrum"> | <img src="docs/screenshots/player-cover.png" width="240" alt="The player over the cover face: the track's cover in a ring of light"> | <img src="docs/screenshots/faces-list.png" width="240" alt="The list of faces, grouped: Spectrum, Mirrored spectrum, Radial spectrum and more"> |
+| <img src="docs/screenshots/player.png" width="240" alt="The player: title, artist and album, the seek bar, previous, 15 s back, pause, 15 s on, next, over the spectrum"> | <img src="docs/screenshots/faces-list.png" width="240" alt="The list of faces, grouped, with the About button at its top right"> | <img src="docs/screenshots/about.png" width="240" alt="About: the author's words, the version, the licence, links that open in the browser"> |
 
 <img src="docs/screenshots/landscape.png" width="640" alt="The player in landscape: the controls over a face">
 
-Taken by CI in an Android 14 emulator with made-up demo music. More (faces,
-the notification, the lock screen): [the full README](docs/README-full.md#screenshots).
+Taken by CI in an Android 14 emulator with made-up demo music. More (the cover,
+faces, the notification, the lock screen): [the full README](docs/README-full.md#screenshots).
 
 ## Install
 
