@@ -483,6 +483,20 @@ overlay_background() {
     if [ "$(app_pid)" = "$old" ]; then
         say "(not made anew in the background: the music plays on, state $(session_state))"
         [ "$(session_state)" = 3 ] || { say "the music stopped in the background: $(session_line)"; return 1; }
+        # (Android makes it anew when it comes to the front instead: the
+        # restart path then, the music playing on)
+        adb logcat -c
+        start_activity || return 1
+        wait_restart "$old"
+        app_log | grep -E "saved before|made anew|restart:|play on" | tail -n 4 | sed 's/^/smoke:   /'
+        case "$RESTARTED" in
+            yes)
+                say "made anew on coming to the front: back by itself, playing on"
+                wait_state 3 15 || { say "the music did not play on after the restart"; return 1; }
+                ;;
+            no) say "(not made anew on coming to the front either: the same process plays on)" ;;
+            gone) say "the app did not come back on coming to the front"; gone_why; return 1 ;;
+        esac
     else
         if adb shell dumpsys notification --noredact </dev/null 2>/dev/null | grep -q "Music stopped by a system change"; then
             say "ended quietly in the background; the play-on notification is there"
@@ -494,15 +508,20 @@ overlay_background() {
         wait_for_line "restored:" 30 || { say "nothing restored after the change in the background"; gone_why; return 1; }
         app_log | grep "restored:" | tail -n 1 | sed 's/^/smoke:   /'
     fi
+    in_front || { say "the app is not in front after it was started again"; return 1; }
     healthy "the overlay change in the background" || return 1
-    # (as it was, the app in front: the restart path once more)
+    # (as it was, the app in front: the restart path once more - after the
+    # minute in which at most three restarts are allowed, MainActivity's
+    # guard against an overlay applied again and again)
+    say "(a minute for the restart guard's window, then the overlay undone)"
+    sleep 61
     start_activity || return 1
     sleep 2
     old=$(app_pid)
     adb logcat -c
     adb shell cmd overlay "$OVERLAY_OFF" "$OVERLAY" </dev/null >/dev/null 2>&1
     wait_restart "$old"
-    [ "$RESTARTED" != gone ] || { say "the app did not come back after the overlay was undone"; gone_why; return 1; }
+    [ "$RESTARTED" != gone ] || { say "the app did not come back after the overlay was undone"; app_log | grep -E "made anew|restart:|too often" | tail -n 4 | sed 's/^/smoke:   /'; gone_why; return 1; }
     healthy "the overlay undone" || return 1
 }
 
