@@ -51,11 +51,13 @@ About; the buttons checked in portrait and landscape.
   axross-android-buddy; an early exception to the 14 days, decided on
   2026-12-02). **Gradle's dependencies are verified by checksum**
   (`android/gradle/verification-metadata.xml`, SHA-1 and SHA-256 of the
-  465 artefacts a debug and a release build resolve; Gradle fails on any
-  other): written by CI, reviewed - 340 match Maven Central's published
-  SHA-1, 123 are Google's repository's own, 2 are Google's build of a name
-  Maven Central holds another upload of (transform-api, checked against
-  AOSP's prebuilts) - and committed. No Gradle dependency changed in this
+  483 artefacts a debug or a release build may resolve; Gradle fails on
+  any other): written by CI, reviewed - 340 match Maven Central's
+  published SHA-1, 123 are Google's repository's own, 2 are Google's build
+  of a name Maven Central holds another upload of (transform-api, checked
+  against AOSP's prebuilts) - completed with the 18 metadata files a run
+  reads when another repository answers (from Maven Central, checked
+  against its .sha1), and committed. No Gradle dependency changed in this
   release (AGP 8.13.0, no library in the app).
 - README.md is short (what it is, screenshots, install); the full text is
   in docs/README-full.md.

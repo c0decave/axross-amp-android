@@ -201,8 +201,8 @@ they are the first things to look at if the first CI run fails.
 - **The player**: a submodule commit.
 - **Gradle's dependencies** (AGP and its tree): verified by checksum since
   0.1.2 - `android/gradle/verification-metadata.xml`, SHA-1 and SHA-256 of
-  every artefact (465 in 270 components) a debug and a release build
-  resolve; Gradle fails a build on an artefact that is missing from it or
+  every artefact (483 in 271 components) a debug or a release build
+  may resolve; Gradle fails a build on an artefact that is missing from it or
   differs. Made by CI (apk.sh, `--write-verification-metadata
   sha1,sha256`, while none was committed; carried out on the branch
   "screenshots") and reviewed before it was committed: 340 artefacts
@@ -213,9 +213,15 @@ they are the first things to look at if the first CI run fails.
   Maven Central's upload under the same name
   (com.android.tools.build:transform-api:2.0.0-deprecated-use-gradle-api,
   jar and pom: Google's own build, which Gradle takes from google() first -
-  its pom's SHA-1 is the one in AOSP's prebuilts/gradle-plugin). After a
-  change of AGP or any Gradle dependency: delete the file, let CI write
-  it anew, review the difference the same way, commit it.
+  its pom's SHA-1 is the one in AOSP's prebuilts/gradle-plugin). Which
+  repository answers (Google's, the mirror of Maven Central, Maven
+  Central) varies from run to run, and with it whether Gradle reads a
+  module's .module or its .pom and parent POMs: the 18 metadata files the
+  writing run had not read (a .pom where it read the .module, a parent
+  POM) were added from Maven Central, each checked against the .sha1
+  Central publishes. After a change of AGP or any Gradle dependency:
+  delete the file, let CI write it anew, complete and review it the same
+  way, commit it.
 - **Tools in CI**: rustup's stable toolchain, cargo-ndk 4.1.2 from crates.io
   (`--locked`: its own lock, not gated), Gradle from the Gradle action, the
   JDK from the Java action, the SDK/NDK from the runner's image or
