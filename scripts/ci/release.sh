@@ -27,6 +27,9 @@ BUILT=android/app/build/outputs/apk/release/app-release.apk
 BUILT_DEBUG=android/app/build/outputs/apk/debug/app-debug.apk
 
 build() {
+    # (fail closed: no release built with Gradle's dependencies unverified)
+    [ -f android/gradle/verification-metadata.xml ] \
+        || { echo "::error::android/gradle/verification-metadata.xml is missing: no release"; exit 1; }
     for name in AMP_KEYSTORE_FILE AMP_KEYSTORE_PASSWORD AMP_KEY_ALIAS AMP_KEY_PASSWORD; do
         [ -n "${!name:-}" ] || { echo "::error::$name is not set: no signed release"; exit 1; }
     done
