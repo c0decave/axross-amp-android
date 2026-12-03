@@ -100,9 +100,16 @@ healthy() {
         printf '%s\n' "$found"
         return 1
     fi
-    found=$(adb logcat -d 2>/dev/null | grep -E -A3 \
-        "ANR in $PACKAGE|Input dispatching timed out|FATAL EXCEPTION|Fatal signal|axrossamp.*panic:|main thread has been blocked" \
-        | grep -E -B1 -A3 "$PACKAGE|axrossamp|Input dispatching" | head -n 30)
+    # (the app's own: a Java crash whose "Process:" line names it, an ANR in
+    # it, a native crash's "Fatal signal ... (package)", its own panic or
+    # blocked-main-thread lines - not another app's crash, whose lines the
+    # app's interleaved ones used to drag in)
+    found=$( {
+        adb logcat -d 2>/dev/null | grep -E -A1 "FATAL EXCEPTION" | grep -E -B1 "Process: $PACKAGE"
+        adb logcat -d 2>/dev/null | grep -E -A4 "ANR in $PACKAGE"
+        adb logcat -d 2>/dev/null | grep -E "Fatal signal.*$PACKAGE"
+        adb logcat -d -s axrossamp:V 2>/dev/null | grep -E "panic:|main thread has been blocked"
+    } | head -n 30)
     if [ -n "$found" ]; then
         say "after '$step': the log says"
         printf '%s\n' "$found"
@@ -209,7 +216,7 @@ rotation_controls() {
 # the list open, Back out of it. The music plays on throughout.
 about() {
     say "About: from the list of faces, in portrait and landscape, a link, and back"
-    local opened backs
+    local opened backs focus browser
     rm -f "$OUT/layout-report.txt"
     CTL_LABEL=about
     CTL_FAILED=0
@@ -262,8 +269,15 @@ about() {
     wait_for_line "about: opening https://github.com/c0decave/axross in the browser" 5 \
         || { say "the link did not go to the browser"; return 1; }
     sleep 4
-    say "after the link: $(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus)"
+    focus=$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus)
+    say "after the link: $focus"
     screenshot about-link
+    # (the browser stopped and its windows - a first-run screen, or the
+    # emulator's web view shell's crash dialog, which stays over the app
+    # and takes its taps - closed: what follows is the app's)
+    browser=$(printf '%s\n' "$focus" | grep -oE "[a-z][a-z0-9_]*(\.[a-z0-9_]+)+" | grep -v "^io\.github\.c0decave" | head -n 1)
+    [ -n "$browser" ] && adb shell am force-stop "$browser" </dev/null >/dev/null 2>&1
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS </dev/null >/dev/null 2>&1
     start_activity || return 1
     sleep 2
     no_network || return 1
