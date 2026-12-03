@@ -60,9 +60,9 @@ About; the buttons checked in portrait and landscape.
   28) with the app in front and playing, and with the music playing in the
   background. Unit tests sweep the panel's layout over windows from 150
   to 1400 points. The screenshots job runs the checks at four screen
-  sizes (all passed); under three-button navigation and a display cutout
-  they could not run in its last run, as the app did not come back after
-  the overlay change there.
+  sizes and under three-button navigation and a display cutout (all 28
+  passed on the final commit; the app came back by itself after each
+  overlay change).
 - Supply chain: pin-project-lite 0.2.19 (0.2.17 is yanked: crates.io
   yanked 0.2.7-0.2.18 for a soundness fix), here and in the axross-amp
   submodule's lock and reviewed baseline (the entry reviewed for
