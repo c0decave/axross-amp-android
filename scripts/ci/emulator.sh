@@ -56,7 +56,7 @@ smoke() {
     } | annotate "$([ "$rc" -eq 0 ] && echo notice || echo error)" "Smoke test on API $api"
     # (what the rotation, About and overlay steps found: told on success too)
     grep "^smoke:" "$CI_LOGS/smoke.log" \
-        | grep -E "About|after the link|controls \(|turned|playing through|paused through|navigation|made anew|layout problem" \
+        | grep -E "About|after the link|link step|controls \(|turned|playing through|paused through|overlay|made anew|saved before|restart|play on|quietly|stays behind|layout problem|events:|lmk:" \
         | head -n 40 | annotate notice "The rotation and About steps (API $api)"
     if [ "$rc" -ne 0 ]; then
         tail -n 70 "$out/app-log.txt" 2>/dev/null | annotate error "The app's own log (API $api)"

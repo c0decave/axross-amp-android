@@ -69,6 +69,8 @@ final class Bridge {
     static final int EVENT_STALL = 7;
     /** A line to show (text): how the app ended last time, if it crashed. */
     static final int EVENT_NOTE = 8;
+    /** The process is about to end: the player saves now (a: wait at most, ms). */
+    static final int EVENT_SAVE_NOW = 9;
 
     // the media commands (src/platform/mod.rs, MEDIA_*)
     static final int MEDIA_PLAY = 1;
@@ -417,6 +419,10 @@ final class Bridge {
         try {
             Intent view = new Intent(Intent.ACTION_VIEW, uri);
             view.addCategory(Intent.CATEGORY_BROWSABLE);
+            // (in a task of its own: a browser without one would stack on
+            // the player's task - the launcher icon then opened the browser,
+            // and a restart of the player cleared it)
+            view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity.startActivity(view);
         } catch (android.content.ActivityNotFoundException e) {
             android.widget.Toast.makeText(activity, "No browser to open " + url,

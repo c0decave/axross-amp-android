@@ -53,6 +53,9 @@ pub const EVENT_MEDIA: i32 = 6;
 pub const EVENT_STALL: i32 = 7;
 /// A line to show (`text`): how the app ended last time, if it crashed.
 pub const EVENT_NOTE: i32 = 8;
+/// The process is about to end (MainActivity.onDestroy): the player saves
+/// its state now; the Java thread waits for it, at most `a` ms.
+pub const EVENT_SAVE_NOW: i32 = 9;
 
 pub const MEDIA_PLAY: i32 = 1;
 pub const MEDIA_PAUSE: i32 = 2;
@@ -124,6 +127,46 @@ pub enum ToPlayer {
     Media(i32, i32),
     /// The answer to [`ask_audio_focus`]: whether the music may play.
     Focus(bool),
+    /// Save the state at once, then [`saved_now`] (see [`EVENT_SAVE_NOW`]).
+    SaveNow,
+}
+
+/// How many times the player has saved on [`ToPlayer::SaveNow`].
+static SAVES: (Mutex<u64>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+
+/// The player saved on [`ToPlayer::SaveNow`].
+pub fn saved_now() {
+    let mut saves = SAVES
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *saves += 1;
+    SAVES.1.notify_all();
+}
+
+/// Asks the player to save now and waits for it, at most `timeout`: false
+/// when there is no player yet or it did not answer in time.
+pub fn save_now(timeout: std::time::Duration) -> bool {
+    let start = *SAVES
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    {
+        let hub = hub();
+        match hub.player.as_ref() {
+            Some(hook) => hook(ToPlayer::SaveNow),
+            None => return false,
+        }
+    }
+    let saves = SAVES
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (saves, _) = SAVES
+        .1
+        .wait_timeout_while(saves, timeout, |saves| *saves == start)
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *saves != start
 }
 
 /// The player's state as the system shows it (the media session, its
@@ -286,6 +329,15 @@ pub fn dispatch(kind: i32, a: i32, b: i32, c: i32, d: i32, text: &str) {
         EVENT_NOISY => (Event::Interrupted(Interrupt::Noisy), Some(Interrupt::Noisy)),
         EVENT_MEDIA => return to_player(ToPlayer::Media(a, b)),
         EVENT_NOTE => (Event::Note(text.to_owned()), None),
+        EVENT_SAVE_NOW => {
+            let saved = save_now(std::time::Duration::from_millis(a.clamp(0, 1000) as u64));
+            log_line(if saved {
+                "the state saved before the process ends"
+            } else {
+                "the state not saved before the process ends (no player, or no answer in time)"
+            });
+            return;
+        }
         _ => return,
     };
     {

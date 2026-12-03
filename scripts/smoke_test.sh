@@ -28,8 +28,10 @@
 #     link in About going to the browser only when tapped; turned while
 #     playing and while paused: the same process, playback not opened
 #     again, the position and the state kept;
-#   - the navigation mode switched and back (an overlay: the activity is
-#     made anew by Android): the app back by itself, the list restored;
+#   - an overlay changed (the navigation mode, or the cutout's emulation on
+#     Android 9: the activity is made anew by Android): in front and
+#     playing, the app back by itself, playing on; in the background, it
+#     stays behind, its state saved;
 #   - a monkey: random touches and keys within the app, seed logged;
 #   - all of it offline (airplane mode, no Wi-Fi, no mobile data), and the
 #     app with no network permission, no socket, not in the inet group.
@@ -107,7 +109,8 @@ healthy() {
     found=$( {
         adb logcat -d 2>/dev/null | grep -E -A1 "FATAL EXCEPTION" | grep -E -B1 "Process: $PACKAGE"
         adb logcat -d 2>/dev/null | grep -E -A4 "ANR in $PACKAGE"
-        adb logcat -d 2>/dev/null | grep -E "Fatal signal.*$PACKAGE"
+        # (the native thread's name is cut to 15 characters: axrossamp.debug)
+        adb logcat -d 2>/dev/null | grep -E "Fatal signal.*(axrossamp|$PACKAGE)"
         adb logcat -d -s axrossamp:V 2>/dev/null | grep -E "panic:|main thread has been blocked"
     } | head -n 30)
     if [ -n "$found" ]; then
@@ -120,6 +123,17 @@ healthy() {
         return 1
     fi
     return 0
+}
+
+# Why the app's process went (on a failure): the system's event log for it
+# (killed, died, low memory), its process record, the low-memory killer.
+gone_why() {
+    adb logcat -d -b events 2>/dev/null | tr -d '\r' \
+        | grep -E "am_kill|am_proc_died|am_low_memory|am_anr|am_crash|am_proc_start|am_proc_bound" \
+        | grep -E "$PACKAGE|axross" | tail -n 8 | sed 's/^/smoke:   events: /'
+    adb logcat -d -b events 2>/dev/null | tr -d '\r' | grep -E "am_low_memory" | tail -n 2 | sed 's/^/smoke:   events: /'
+    adb logcat -d 2>/dev/null | tr -d '\r' | grep -iE "lowmemorykiller|lmkd" | tail -n 4 | sed 's/^/smoke:   lmk: /'
+    adb shell dumpsys activity processes </dev/null 2>/dev/null | tr -d '\r' | grep -A3 "$PACKAGE" | head -n 8 | sed 's/^/smoke:   /'
 }
 
 # The app's media session as `dumpsys media_session` shows it: its
@@ -253,49 +267,56 @@ about() {
     sleep 2
     ctl_layout | grep -q " about=" && { say "Back did not close the list"; return 1; }
 
-    # (the link last: what the browser does - a first-run screen, or the
-    # emulator's own web view shell crashing on API 26 - is not the app's)
-    ctl_show_controls || { say "the controls do not show"; return 1; }
-    ctl_verify faces >/dev/null || return 1
-    ctl_tap faces || return 1
-    sleep 2
-    ctl_verify about >/dev/null || return 1
-    ctl_tap about || return 1
-    sleep 1
-    ctl_verify faces folder files close link >/dev/null || return 1
-    opened=$(app_log | grep -c "about: opening")
-    [ "$opened" = 0 ] || { say "a link was opened before it was tapped"; return 1; }
-    ctl_tap link || return 1
-    wait_for_line "about: opening https://github.com/c0decave/axross in the browser" 5 \
-        || { say "the link did not go to the browser"; return 1; }
-    sleep 4
-    focus=$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus)
-    say "after the link: $focus"
-    screenshot about-link
-    # (the browser stopped and its windows - a first-run screen, or the
-    # emulator's web view shell's crash dialog, which stays over the app
-    # and takes its taps - closed: what follows is the app's)
-    browser=$(printf '%s\n' "$focus" | grep -oE "[a-z][a-z0-9_]*(\.[a-z0-9_]+)+" | grep -v "^io\.github\.c0decave" | head -n 1)
-    [ -n "$browser" ] && adb shell am force-stop "$browser" </dev/null >/dev/null 2>&1
-    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS </dev/null >/dev/null 2>&1
-    start_activity || return 1
-    sleep 2
-    no_network || return 1
-    healthy "the link" || return 1
-    # (a browser may take the audio focus - API 26's web view shell does as
-    # it crashes - and losing it pauses the music, as for any other player)
-    if [ "$(session_state)" = 2 ]; then
-        say "(the browser took the audio focus: paused, played on)"
-        media_key KEYCODE_MEDIA_PLAY
-        wait_state 3 5 || { say "the play key did not play after the link"; return 1; }
-    fi
-    # (out of About and the list - as far as they are still open)
-    backs=0
-    while ctl_layout | grep -q " close=\| about=" && [ "$backs" -lt 3 ]; do
-        adb shell input keyevent KEYCODE_BACK
+    if [ "${API:-0}" -lt 28 ]; then
+        # (left out on Android 8: its emulator's web view shell crashes on the
+        # link - is a later death in the background the browser's doing or
+        # the app's? Without it, the run tells)
+        say "(API $API: About's link step left out - the emulator's web view shell crashes there)"
+    else
+        # (the link last: what the browser does - a first-run screen, or the
+        # emulator's own web view shell crashing on API 26 - is not the app's)
+        ctl_show_controls || { say "the controls do not show"; return 1; }
+        ctl_verify faces >/dev/null || return 1
+        ctl_tap faces || return 1
         sleep 2
-        backs=$((backs + 1))
-    done
+        ctl_verify about >/dev/null || return 1
+        ctl_tap about || return 1
+        sleep 1
+        ctl_verify faces folder files close link >/dev/null || return 1
+        opened=$(app_log | grep -c "about: opening")
+        [ "$opened" = 0 ] || { say "a link was opened before it was tapped"; return 1; }
+        ctl_tap link || return 1
+        wait_for_line "about: opening https://github.com/c0decave/axross in the browser" 5 \
+            || { say "the link did not go to the browser"; return 1; }
+        sleep 4
+        focus=$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus)
+        say "after the link: $focus"
+        screenshot about-link
+        # (the browser stopped and its windows - a first-run screen, or the
+        # emulator's web view shell's crash dialog, which stays over the app
+        # and takes its taps - closed: what follows is the app's)
+        browser=$(printf '%s\n' "$focus" | grep -oE "[a-z][a-z0-9_]*(\.[a-z0-9_]+)+" | grep -v "^io\.github\.c0decave" | head -n 1)
+        [ -n "$browser" ] && adb shell am force-stop "$browser" </dev/null >/dev/null 2>&1
+        adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS </dev/null >/dev/null 2>&1
+        start_activity || return 1
+        sleep 2
+        no_network || return 1
+        healthy "the link" || return 1
+        # (a browser may take the audio focus - API 26's web view shell does as
+        # it crashes - and losing it pauses the music, as for any other player)
+        if [ "$(session_state)" = 2 ]; then
+            say "(the browser took the audio focus: paused, played on)"
+            media_key KEYCODE_MEDIA_PLAY
+            wait_state 3 5 || { say "the play key did not play after the link"; return 1; }
+        fi
+        # (out of About and the list - as far as they are still open)
+        backs=0
+        while ctl_layout | grep -q " close=\| about=" && [ "$backs" -lt 3 ]; do
+            adb shell input keyevent KEYCODE_BACK
+            sleep 2
+            backs=$((backs + 1))
+        done
+    fi
     [ "$(session_state)" = 3 ] || { say "the music stopped on About: $(session_line)"; return 1; }
     adb shell dumpsys activity activities | grep -q "mResumedActivity.*$PACKAGE\|ResumedActivity.*$PACKAGE" \
         || { say "the app is not in front after About and Back"; return 1; }
@@ -321,7 +342,7 @@ rotation_keeps_state() {
     started=$(date +%s)
     for r in 1 0 3 0 1 0; do
         ctl_rotate "$r"
-        [ "$(app_pid)" = "$pid" ] || { say "the process changed on the turn to $r"; return 1; }
+        [ "$(app_pid)" = "$pid" ] || { say "the process changed on the turn to $r"; gone_why; return 1; }
         [ "$(session_state)" = 3 ] || { say "not playing after the turn to $r: $(session_line)"; return 1; }
     done
     # (the debug APK says where it is every 15 s: long enough for one more)
@@ -339,7 +360,7 @@ rotation_keeps_state() {
     s0=$(session_position)
     for r in 1 0 3 0; do
         ctl_rotate "$r"
-        [ "$(app_pid)" = "$pid" ] || { say "the process changed on the turn to $r (paused)"; return 1; }
+        [ "$(app_pid)" = "$pid" ] || { say "the process changed on the turn to $r (paused)"; gone_why; return 1; }
         [ "$(session_state)" = 2 ] || { say "no longer paused after the turn to $r: $(session_line)"; return 1; }
     done
     s1=$(session_position)
@@ -353,46 +374,136 @@ rotation_keeps_state() {
     healthy "the turns while playing and paused" || return 1
 }
 
-# A configuration change no manifest can list: the navigation mode switched
-# (an overlay of the system's; Android 10+), and back. The activity is made
-# anew by Android; the app must come back by itself in a new process with
-# the list and the place restored (MainActivity.onDestroy) - before, it was
-# simply gone.
-overlay_change() {
-    local nav=com.android.internal.systemui.navbar.threebutton list on undo step
-    list=$(adb shell cmd overlay list android 2>/dev/null | tr -d '\r')
-    printf '%s\n' "$list" | grep -q "$nav" || { say "no navigation overlay here (API $API): skipped"; return 0; }
-    if printf '%s\n' "$list" | grep -q "\[x\] $nav"; then on=disable; undo=enable; else on=enable; undo=disable; fi
-    for step in "$on" "$undo"; do
-        local old waited=0
-        old=$(app_pid)
-        say "the navigation mode changed ($step $nav): the app comes back in a new process"
-        adb logcat -c
-        adb shell cmd overlay "$step" "$nav" >/dev/null 2>&1
-        while :; do
-            sleep 1
-            waited=$((waited + 1))
-            local now
-            now=$(app_pid)
-            if [ -n "$now" ] && [ "$now" != "$old" ] && app_log | grep -q "restored:"; then
-                break
-            fi
-            if [ "$waited" -ge 40 ]; then
-                if [ "$(app_pid)" = "$old" ]; then
-                    say "(the activity was not made anew: nothing to check)"
-                    break
-                fi
-                say "the app did not come back after the overlay change (process ${now:-gone})"
-                app_log | grep -E "made anew|destroyed|starting|restored" | tail -n 5
-                return 1
-            fi
-        done
-        sleep 3
-        app_log | grep -E "made anew|restored:|first frame" | tail -n 3
-        adb shell dumpsys activity activities | grep -q "mResumedActivity.*$PACKAGE\|ResumedActivity.*$PACKAGE" \
-            || { say "the app is not in front after the overlay change"; return 1; }
-        healthy "the overlay change ($step)" || return 1
+# A configuration change no manifest can list: an overlay of the system's
+# (what switching the navigation mode is, Android 10+; the display cutout's
+# emulation on Android 9). Android makes the activity anew; MainActivity
+# .onDestroy saves, and RestartActivity starts the player afresh once the
+# old process is gone - when the app was in front.
+pick_overlay() {
+    local list o
+    list=$(adb shell cmd overlay list android </dev/null 2>/dev/null | tr -d '\r')
+    for o in com.android.internal.systemui.navbar.threebutton \
+        com.android.internal.display.cutout.emulation.corner \
+        com.android.internal.display.cutout.emulation.tall; do
+        printf '%s\n' "$list" | grep -q " $o\$" || continue
+        OVERLAY=$o
+        if printf '%s\n' "$list" | grep -q "\[x\] $o\$"; then
+            OVERLAY_ON=disable OVERLAY_OFF=enable
+        else
+            OVERLAY_ON=enable OVERLAY_OFF=disable
+        fi
+        return 0
     done
+    return 1
+}
+
+# The app's activity is the one in front.
+in_front() {
+    adb shell dumpsys activity activities </dev/null 2>/dev/null | tr -d '\r' \
+        | grep -E "mResumedActivity|ResumedActivity:" | grep -q "$PACKAGE"
+}
+
+# Waits (40 s) until the app runs in another process than $1 with
+# "restored:" in its log; RESTARTED: yes, or no when the same process
+# still runs (not made anew), or gone.
+wait_restart() {
+    local old=$1 waited=0 now
+    RESTARTED=gone
+    while [ "$waited" -lt 40 ]; do
+        sleep 1
+        waited=$((waited + 1))
+        now=$(app_pid)
+        if [ -n "$now" ] && [ "$now" != "$old" ] && app_log | grep -q "restored:"; then
+            RESTARTED=yes
+            return 0
+        fi
+    done
+    [ "$(app_pid)" = "$old" ] && RESTARTED=no
+    return 0
+}
+
+# With the app in front and the music playing, the overlay on and off
+# again: each time the app is back by itself in a new process, in front,
+# the list restored, and the music playing on.
+overlay_change() {
+    pick_overlay || { say "no overlay to change on this device (API $API): skipped"; return 0; }
+    local step old
+    for step in "$OVERLAY_ON" "$OVERLAY_OFF"; do
+        start_activity || return 1
+        sleep 2
+        media_key KEYCODE_MEDIA_PLAY
+        wait_state 3 10 || { say "not playing before the overlay change"; return 1; }
+        old=$(app_pid)
+        say "an overlay changed with the app in front and playing ($step $OVERLAY): back by itself, playing on"
+        adb logcat -c
+        adb shell cmd overlay "$step" "$OVERLAY" </dev/null >/dev/null 2>&1
+        wait_restart "$old"
+        app_log | grep -E "saved before|made anew|restart:|play on|restored:" | tail -n 6 | sed 's/^/smoke:   /'
+        case "$RESTARTED" in
+            no) say "(the activity was not made anew: nothing to check)" ;;
+            gone)
+                say "the app did not come back after the overlay change (process $(app_pid))"
+                app_log | grep -E "made anew|restart:|destroyed|starting|ended" | tail -n 8 | sed 's/^/smoke:   /'
+                gone_why
+                return 1
+                ;;
+            yes)
+                wait_state 3 15 || { say "the music did not play on after the restart"; return 1; }
+                in_front || { say "the app is not in front after the restart"; return 1; }
+                ;;
+        esac
+        healthy "the overlay change ($step, in front)" || return 1
+    done
+}
+
+# With the music playing in the background (the app hidden, another app's
+# screen in front), the overlay on: the app must not come to the front.
+# Either it plays on (no relaunch in the background), or it ends quietly
+# with its state saved (and offers to play on in a notification); a start
+# then brings the list back. Then the overlay off again, the app in front.
+overlay_background() {
+    pick_overlay || { say "no overlay to change on this device (API $API): skipped"; return 0; }
+    local old
+    start_activity || return 1
+    sleep 2
+    media_key KEYCODE_MEDIA_PLAY
+    wait_state 3 10 || { say "not playing before the overlay change"; return 1; }
+    adb shell input keyevent KEYCODE_HOME
+    sleep 3
+    old=$(app_pid)
+    say "an overlay changed with the music playing in the background ($OVERLAY_ON $OVERLAY): the app stays behind"
+    adb logcat -c
+    adb shell cmd overlay "$OVERLAY_ON" "$OVERLAY" </dev/null >/dev/null 2>&1
+    sleep 15
+    if in_front; then
+        say "the app came to the front by itself over another app"
+        return 1
+    fi
+    app_log | grep -E "saved before|made anew|restart:|play on|destroyed" | tail -n 5 | sed 's/^/smoke:   /'
+    if [ "$(app_pid)" = "$old" ]; then
+        say "(not made anew in the background: the music plays on, state $(session_state))"
+        [ "$(session_state)" = 3 ] || { say "the music stopped in the background: $(session_line)"; return 1; }
+    else
+        if adb shell dumpsys notification --noredact </dev/null 2>/dev/null | grep -q "Music stopped by a system change"; then
+            say "ended quietly in the background; the play-on notification is there"
+        else
+            say "ended quietly in the background (no play-on notification seen)"
+        fi
+        adb logcat -c
+        start_activity || return 1
+        wait_for_line "restored:" 30 || { say "nothing restored after the change in the background"; gone_why; return 1; }
+        app_log | grep "restored:" | tail -n 1 | sed 's/^/smoke:   /'
+    fi
+    healthy "the overlay change in the background" || return 1
+    # (as it was, the app in front: the restart path once more)
+    start_activity || return 1
+    sleep 2
+    old=$(app_pid)
+    adb logcat -c
+    adb shell cmd overlay "$OVERLAY_OFF" "$OVERLAY" </dev/null >/dev/null 2>&1
+    wait_restart "$old"
+    [ "$RESTARTED" != gone ] || { say "the app did not come back after the overlay was undone"; gone_why; return 1; }
+    healthy "the overlay undone" || return 1
 }
 
 start_activity() {
@@ -439,21 +550,21 @@ run() {
 
     say "alive for $ALIVE_SECONDS s?"
     sleep "$ALIVE_SECONDS"
-    [ "$(app_pid)" = "$pid" ] || { say "the process died or was started again"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process died or was started again"; gone_why; return 1; }
     healthy "the start" || return 1
 
     say "a tap (the controls hide), a swipe (the next face)"
     adb shell input tap 300 600
     adb shell input swipe 600 700 100 700 200
     sleep 3
-    [ "$(app_pid)" = "$pid" ] || { say "the process died on a touch"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process died on a touch"; gone_why; return 1; }
     screenshot "$backend-swiped"
 
     say "rotation to landscape and back"
     adb shell settings put system accelerometer_rotation 0
     adb shell settings put system user_rotation 1
     sleep 4
-    [ "$(app_pid)" = "$pid" ] || { say "the process died on rotation"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process died on rotation"; gone_why; return 1; }
     screenshot "$backend-landscape"
     adb shell settings put system user_rotation 0
     sleep 3
@@ -461,7 +572,7 @@ run() {
     say "to the home screen and back (the surface is lost and made anew)"
     home_and_back 4 || return 1
     sleep 3
-    [ "$(app_pid)" = "$pid" ] || { say "the process died after it was shown again"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process died after it was shown again"; gone_why; return 1; }
     screenshot "$backend-resumed"
     healthy "home and back" || return 1
     return 0
@@ -480,7 +591,7 @@ stress() {
     done
     adb shell settings put system user_rotation 0
     sleep 3
-    [ "$(app_pid)" = "$pid" ] || { say "the process died in the rotation loop"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process died in the rotation loop"; gone_why; return 1; }
     healthy "the rotation loop" || return 1
 
     say "pause/resume loop ($LOOPS times, the last one long enough to rest)"
@@ -488,7 +599,7 @@ stress() {
         home_and_back $((RANDOM % 3 + 1)) || return 1
     done
     home_and_back 8 || return 1
-    [ "$(app_pid)" = "$pid" ] || { say "the process died in the pause/resume loop"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process died in the pause/resume loop"; gone_why; return 1; }
     healthy "the pause/resume loop" || return 1
 
     say "music, one of the files still being copied in"
@@ -539,14 +650,14 @@ PY
     start_activity --esa amp.paths "$paths" || return 1
     wait_for_line "opening 0-long.wav (to play" 20 || { say "the long track was not opened"; return 1; }
     sleep 5
-    [ "$(app_pid)" = "$pid" ] || { say "the process died while playing"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process died while playing"; gone_why; return 1; }
     healthy "the music" || return 1
     wait_state 3 20 || { say "not playing"; return 1; }
 
     say "playing on in the background: home, then 60 s"
     adb shell input keyevent KEYCODE_HOME
     sleep 60
-    [ "$(app_pid)" = "$pid" ] || { say "the process is gone in the background"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process is gone in the background"; gone_why; return 1; }
     wait_state 3 5 || { say "not playing after 60 s in the background"; return 1; }
     local p1 p2 p3
     p1=$(played)
@@ -557,7 +668,7 @@ PY
     say "the screen off, 20 s"
     adb shell input keyevent KEYCODE_SLEEP
     sleep 20
-    [ "$(app_pid)" = "$pid" ] || { say "the process is gone with the screen off"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process is gone with the screen off"; gone_why; return 1; }
     wait_state 3 5 || { say "not playing with the screen off"; return 1; }
     p2=$(played)
     say "the screen off: playing, ${p2:-?} s into the track"
@@ -592,7 +703,7 @@ PY
     media_key KEYCODE_MEDIA_PREVIOUS
     wait_for_line "media: previous" 5 || { say "previous did not arrive"; return 1; }
     app_log | grep -E "media: |opening .* to play" | tail -n 12
-    [ "$(app_pid)" = "$pid" ] || { say "the process died on a media key"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process died on a media key"; gone_why; return 1; }
     healthy "the media keys" || return 1
     no_network || return 1
 
@@ -639,7 +750,7 @@ PY
     start_activity --esa amp.paths "$dir/1-sine.mp3,$dir/3-sine.flac" || return 1
     wait_for_line "opening 1-sine.mp3 (to play" 15 || { say "the new choice was not opened"; return 1; }
     sleep 2
-    [ -n "$(app_pid)" ] || { say "the process died on a new choice"; return 1; }
+    [ -n "$(app_pid)" ] || { say "the process died on a new choice"; gone_why; return 1; }
     healthy "a new choice" || return 1
     # (the long track again for the rest)
     start_activity --esa amp.paths "$dir/0-long.wav" || return 1
@@ -653,7 +764,7 @@ PY
     say "playing on in the background, 300 s in all"
     media_key KEYCODE_MEDIA_PLAY
     sleep 220
-    [ "$(app_pid)" = "$pid" ] || { say "the process is gone after 300 s in the background"; return 1; }
+    [ "$(app_pid)" = "$pid" ] || { say "the process is gone after 300 s in the background"; gone_why; return 1; }
     say "after 300 s: the session's state $(session_state)"
     healthy "300 s in the background" || return 1
     kill "$copier" 2>/dev/null
@@ -689,6 +800,7 @@ PY
     healthy "the restarts" || return 1
 
     overlay_change || return 1
+    overlay_background || return 1
     pid=$(app_pid)
 
     if [ "${API:-0}" -ge 31 ]; then
@@ -697,7 +809,7 @@ PY
         sleep 3
         adb shell settings put secure font_weight_adjustment 0
         sleep 3
-        [ "$(app_pid)" = "$pid" ] || { say "the process changed on bold text"; return 1; }
+        [ "$(app_pid)" = "$pid" ] || { say "the process changed on bold text"; gone_why; return 1; }
         healthy "bold text" || return 1
     fi
 

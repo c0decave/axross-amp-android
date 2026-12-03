@@ -209,6 +209,7 @@ for overlay in com.android.internal.systemui.navbar.threebutton com.android.inte
     if [ -z "$(adb shell pidof "$PACKAGE" </dev/null | tr -d '\r')" ]; then
         # (told, and the layout still checked: started by hand)
         say "the app did not come back by itself after $overlay"
+        echo "::error title=screenshots (overlay restart)::the app did not come back by itself after $overlay was enabled (MainActivity.onDestroy / RestartActivity)"
         echo "$label: the app did not come back by itself after the overlay change" >> "$OUT/layout-report.txt"
         adb shell am start -W -n "$PACKAGE/$ACTIVITY" </dev/null >/dev/null
         sleep 6

@@ -50,6 +50,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Starts the player afresh once its old process is gone, after a
+             change no manifest can list (see RestartActivity): its own
+             process and task, nothing shown, not in recents. -->
+        <activity
+            android:name=".RestartActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale|fontWeightAdjustment|grammaticalGender|uiMode|layoutDirection|locale|colorMode|touchscreen|mcc|mnc"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:process=":restart"
+            android:taskAffinity="io.github.c0decave.axrossamp.restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Keeps the process while music plays (see PlaybackService). -->
         <service
             android:name=".PlaybackService"

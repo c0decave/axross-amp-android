@@ -374,6 +374,13 @@ impl Thread {
     }
 
     fn command(&mut self, cmd: Cmd) {
+        // (the process is about to end: the state kept now - without waking
+        // a resting engine)
+        if let Cmd::System(ToPlayer::SaveNow) = cmd {
+            self.save(true);
+            platform::saved_now();
+            return;
+        }
         // (a command after the engine rested: a new one first - playing
         // at once if that is what the command asks)
         if self.resting && !matches!(cmd, Cmd::Shown(_)) {
@@ -433,6 +440,8 @@ impl Thread {
                     _ => {}
                 }
             }
+            // (answered above)
+            Cmd::System(ToPlayer::SaveNow) => {}
             Cmd::System(ToPlayer::Focus(granted)) => {
                 if !granted && p.transport.wants_playing() {
                     p.pause();

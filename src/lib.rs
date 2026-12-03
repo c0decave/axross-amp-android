@@ -137,7 +137,15 @@ fn android_main(app: android_activity::AndroidApp) {
     // in this same process would call android_main again: leave, so that
     // the next start is a fresh process.
     platform::log_line("the activity ended; leaving the process");
-    std::process::exit(0);
+    // (_exit, not std::process::exit: no atexit handlers or C++ static
+    // destructors in an ART process whose other threads still run - they
+    // can hang it, and the launcher would then aim at a hung process; the
+    // state is already saved)
+    unsafe extern "C" {
+        fn _exit(status: i32) -> !;
+    }
+    // SAFETY: _exit ends the process at once; nothing after it runs.
+    unsafe { _exit(0) }
 }
 
 /// The system's answers and, where needed, Vulkan's adapters (in an
