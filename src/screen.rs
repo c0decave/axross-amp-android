@@ -738,23 +738,28 @@ impl Screen {
         // previous, 15 s back, play or pause, 15 s on, next: five round
         // buttons, as large as the width lets them be (never under 48)
         let centre = pos2(inner.center().x, row.max.y + 4.0 + BUTTON / 2.0);
-        let (size, step) = transport_row(inner.width());
+        let (count, size, step) = transport_row(inner.width());
+        // (three in a very narrow window: no 15 s back and on - the double
+        // tap on the picture's sides still does it)
+        let five = count == 5;
+        let edge = if five { 2.0 } else { 1.0 };
         let enabled = self.player.has_tracks();
         let at =
             |k: f32| Rect::from_center_size(pos2(centre.x + k * step, centre.y), Vec2::splat(size));
         self.drawn.extend([
-            ("previous", at(-2.0)),
-            ("back", at(-1.0)),
+            ("previous", at(-edge)),
             ("play", at(0.0)),
-            ("on", at(1.0)),
-            ("next", at(2.0)),
+            ("next", at(edge)),
         ]);
-        let previous = icon_button(ui, at(-2.0), "previous", Icon::Previous, enabled);
+        if five {
+            self.drawn.extend([("back", at(-1.0)), ("on", at(1.0))]);
+        }
+        let previous = icon_button(ui, at(-edge), "previous", Icon::Previous, enabled);
         if self.hold(ui, &previous, -1.0, now) {
             tapped("previous");
             self.player.previous();
         }
-        if icon_button(ui, at(-1.0), "back", Icon::Back, enabled).clicked() {
+        if five && icon_button(ui, at(-1.0), "back", Icon::Back, enabled).clicked() {
             tapped("back");
             self.player.skip(-BUTTON_SKIP);
         }
@@ -767,11 +772,11 @@ impl Screen {
             tapped("play");
             self.toggle();
         }
-        if icon_button(ui, at(1.0), "on", Icon::On, enabled).clicked() {
+        if five && icon_button(ui, at(1.0), "on", Icon::On, enabled).clicked() {
             tapped("on");
             self.player.skip(BUTTON_SKIP);
         }
-        let next = icon_button(ui, at(2.0), "next", Icon::Next, enabled);
+        let next = icon_button(ui, at(edge), "next", Icon::Next, enabled);
         if self.hold(ui, &next, 1.0, now) {
             tapped("next");
             self.player.next();
@@ -1057,6 +1062,13 @@ impl Screen {
         if touching {
             self.touched = now;
         }
+        // (a size the system reports for a moment while the surface comes
+        // back - once 2^32 x 2^32 on API 28 - is not drawn into: the next
+        // frame has the real one)
+        if !plausible_screen(screen) {
+            ctx.request_repaint();
+            return;
+        }
         let safe = self.safe(screen, ctx.pixels_per_point());
         self.drawn.clear();
         // Back: out of the list of faces, else out of the app (to the home
@@ -1146,7 +1158,7 @@ impl Screen {
         {
             self.controls = false;
         }
-        if self.controls || self.faces_open {
+        if self.faces_open || (self.controls && panel_layout(safe).top_bar) {
             self.top_bar(ui, screen, safe);
         }
         if self.faces_open && self.about_open {
@@ -1237,8 +1249,16 @@ fn check_gpu(
     rx
 }
 
+/// A screen size worth drawing into: finite, at least a point, at most
+/// 32768 points each way.
+pub fn plausible_screen(screen: Rect) -> bool {
+    let ok = |v: f32| v.is_finite() && (1.0..=32768.0).contains(&v);
+    ok(screen.width()) && ok(screen.height())
+}
+
 /// Where the bottom panel goes in the safe area, below the top bar (both
-/// are shown together).
+/// are shown together - but in a window too short for both, the panel
+/// alone).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PanelLayout {
     pub panel: Rect,
@@ -1246,6 +1266,11 @@ pub struct PanelLayout {
     pub lines: bool,
     /// Where the panel's shade (and the ground under it) begins.
     pub shade_top: f32,
+    /// The top bar beside the panel: not where the window is shorter than
+    /// both (split screen in landscape, a cover screen) - Faces, Folder and
+    /// Files then come back in a taller window, and swipes still change
+    /// the face.
+    pub top_bar: bool,
 }
 
 /// The top bar's height (Faces, Folder, Files): its buttons and a margin.
@@ -1257,7 +1282,8 @@ const PANEL_CONTROLS: f32 = TOUCH + BUTTON + 28.0;
 /// tall enough for them below the top bar, without them where not (a short
 /// screen in landscape); its shade never reaches over the top bar.
 pub fn panel_layout(safe: Rect) -> PanelLayout {
-    let bar_bottom = safe.min.y + TOP_BAR;
+    let top_bar = safe.height() >= TOP_BAR + PANEL_CONTROLS;
+    let bar_bottom = safe.min.y + if top_bar { TOP_BAR } else { 0.0 };
     let full = PANEL_LINES + PANEL_CONTROLS;
     let lines = safe.max.y - full >= bar_bottom;
     let height = if lines { full } else { PANEL_CONTROLS };
@@ -1266,22 +1292,26 @@ pub fn panel_layout(safe: Rect) -> PanelLayout {
         panel,
         lines,
         shade_top: (panel.min.y - 24.0).max(bar_bottom),
+        top_bar,
     }
 }
 
-/// The five round buttons in a row `width` points wide: their size (48 to
-/// 64) and the step from one centre to the next. The gaps (8 to 24) shrink
-/// before the row would be wider than `width`.
-pub fn transport_row(width: f32) -> (f32, f32) {
-    let size = ((width - 4.0 * 8.0) / 5.0).clamp(TOUCH, BUTTON);
-    let gap = ((width - 5.0 * size) / 4.0).clamp(0.0, 24.0);
+/// The round buttons in a row `width` points wide: how many (five; three -
+/// previous, play, next - where five of 48 points do not fit), their size
+/// (48 to 64) and the step from one centre to the next. The gaps (8 to 24)
+/// shrink before the row would be wider than `width`.
+pub fn transport_row(width: f32) -> (usize, f32, f32) {
+    let count: usize = if width >= 5.0 * TOUCH { 5 } else { 3 };
+    let n = count as f32;
+    let size = ((width - (n - 1.0) * 8.0) / n).clamp(TOUCH, BUTTON);
+    let gap = ((width - n * size) / (n - 1.0)).clamp(0.0, 24.0);
     // (8 where it fits: the old rule; less only where it must)
-    let gap = if width - 5.0 * size >= 4.0 * 8.0 {
+    let gap = if width - n * size >= (n - 1.0) * 8.0 {
         gap.max(8.0)
     } else {
         gap
     };
-    (size, size + gap)
+    (count, size, size + gap)
 }
 
 /// `screen` without the insets (left, top, right, bottom, in points); never
@@ -1573,23 +1603,28 @@ mod tests {
         // (portrait and landscape, a small phone to a tablet; the short
         // landscape that broke Faces / Folder / Files: 274 x 488 points
         // turned, a status bar of 18)
-        for width in (240..=1400).step_by(17) {
-            for height in (200..=1400).step_by(13) {
+        // (down to split screen in landscape and cover screens)
+        for width in (150..=1400).step_by(17) {
+            for height in (160..=1400).step_by(13) {
                 let safe = Rect::from_min_max(pos2(0.0, 18.0), pos2(width as f32, height as f32));
                 let layout = panel_layout(safe);
-                let bar_bottom = safe.min.y + TOP_BAR;
+                let bar_bottom = safe.min.y + if layout.top_bar { TOP_BAR } else { 0.0 };
                 assert!(
                     layout.shade_top >= bar_bottom,
                     "{width}x{height}: {layout:?}"
                 );
                 assert!(layout.panel.max.y <= safe.max.y);
-                if safe.height() >= TOP_BAR + PANEL_CONTROLS {
-                    // (the controls themselves below the bar)
-                    assert!(
-                        layout.panel.min.y >= bar_bottom,
-                        "{width}x{height}: {layout:?}"
-                    );
-                }
+                // (the controls never under the bar: with it below it,
+                // too short for both - without it)
+                assert!(
+                    layout.panel.min.y >= bar_bottom - 0.01,
+                    "{width}x{height}: {layout:?}"
+                );
+                assert_eq!(
+                    layout.top_bar,
+                    safe.height() >= TOP_BAR + PANEL_CONTROLS,
+                    "{width}x{height}"
+                );
                 if safe.height() >= TOP_BAR + PANEL_LINES + PANEL_CONTROLS {
                     assert!(layout.lines, "{width}x{height}");
                 }
@@ -1601,18 +1636,30 @@ mod tests {
     }
 
     #[test]
-    fn the_five_buttons_fit_their_row() {
-        for width in 240..=1400 {
+    fn the_round_buttons_fit_their_row() {
+        // (three of 48 points: down to 144 points)
+        for width in 144..=1400 {
             let width = width as f32;
-            let (size, step) = transport_row(width);
+            let (count, size, step) = transport_row(width);
+            assert_eq!(count, if width >= 240.0 { 5 } else { 3 }, "{width}");
             assert!((TOUCH..=BUTTON).contains(&size), "{width}: {size}");
             assert!(step >= size, "{width}: overlapping");
-            // (the row: four steps and one button)
-            assert!(4.0 * step + size <= width + 0.01, "{width}: {size} {step}");
+            // (the row: count - 1 steps and one button)
+            let row = (count - 1) as f32 * step + size;
+            assert!(row <= width + 0.01, "{width}: {count} {size} {step}");
         }
         // (as before where there was room: 8 between them at least)
-        let (size, step) = transport_row(400.0);
+        let (_, size, step) = transport_row(400.0);
         assert!(step - size >= 8.0);
+    }
+
+    #[test]
+    fn a_screen_size_of_nothing_or_of_2_to_the_32_is_not_drawn_into() {
+        let at = |w: f32, h: f32| Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h));
+        assert!(plausible_screen(at(411.0, 914.0)));
+        assert!(!plausible_screen(at(4_294_967_296.0, 4_294_967_296.0)));
+        assert!(!plausible_screen(at(0.0, 914.0)));
+        assert!(!plausible_screen(at(f32::NAN, 914.0)));
     }
 
     #[test]
