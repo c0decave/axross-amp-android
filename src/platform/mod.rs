@@ -35,6 +35,9 @@ pub const CALL_SCREEN_ON: i32 = 7;
 /// The player's state for the media session, its notification and the
 /// playback service (see [`Playback`]).
 pub const CALL_PLAYBACK: i32 = 8;
+/// A web page opened in the browser (ACTION_VIEW), only when the user taps
+/// a link; the Java side opens only the project's own https pages.
+pub const CALL_OPEN_URL: i32 = 9;
 
 // Java -> Rust (Bridge.event)
 pub const EVENT_INSETS: i32 = 1;
@@ -392,6 +395,12 @@ pub fn playback(state: &Playback) {
 /// Back at the top of the app: to the home screen (the activity is kept).
 pub fn leave() {
     imp::call(CALL_LEAVE, "");
+}
+
+/// A link tapped by the user: the browser opens it (the app has no network).
+pub fn open_url(url: &str) {
+    log_line(&format!("about: opening {url} in the browser"));
+    imp::call(CALL_OPEN_URL, url);
 }
 
 /// The screen stays on (while music plays under the picture) or may sleep

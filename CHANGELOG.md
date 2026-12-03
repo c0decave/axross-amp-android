@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.1.2 - unreleased
+
+For F-Droid: a build anyone can repeat byte for byte, and the store texts;
+About; the buttons checked in portrait and landscape.
+
+- **About** (a user's wish): the list of faces has an About button at its
+  top right. It shows the author's words, word for word ("axross-amp-android
+  is a fork of the bigger axross multi network suite...find more on
+  https://github.com/c0decave/axross btw. the amp is also available for your
+  favorite OS :-)"), the version and versionCode, the licence, and links to
+  axross, this app's source, amp for other systems and the F-Droid
+  repository. A link opens the browser (an ACTION_VIEW intent, only for
+  the project's own https pages) and only when tapped: the app still has no
+  network permission and opens no connection. Back or Close returns to the
+  list.
+- **Rotation, checked** (a user's question: what happens to the buttons
+  between portrait and landscape). Nothing was broken: the activity
+  handles every configuration change itself, so turning the phone neither
+  restarts the activity nor the music, and the layout is computed from
+  the safe area each frame. CI now proves it on every push in the
+  emulators (API 28, 34, 36): the debug APK logs where each control is
+  drawn, and `scripts/ci/controls.sh` checks every control inside the safe
+  area, at least 48 dp, none overlapping, and taps each one in portrait
+  and landscape (play / pause, 15 s back and on, the seek bar, previous,
+  next, Faces, About, Folder); About and the list of faces are turned
+  while open; turned six times while playing and four times while paused,
+  the process, the track, the position and the state are kept and the
+  track is not opened again. The screenshots job runs the same checks at
+  four screen sizes, with three-button navigation and a display cutout.
+- Supply chain: pin-project-lite 0.2.19 (0.2.17 is yanked: crates.io
+  yanked 0.2.7-0.2.18 for a soundness fix), here and in the axross-amp
+  submodule's lock and reviewed baseline (the entry reviewed for
+  axross-android-buddy; an early exception to the 14 days, decided on
+  2026-12-02). Gradle's checksums of the Android Gradle Plugin and what
+  it pulls in are now written with SHA-1 and SHA-256 over a debug and a
+  release build, to be reviewed and committed
+  (`android/gradle/verification-metadata.xml`).
+- README.md is short (what it is, screenshots, install); the full text is
+  in docs/README-full.md.
+
+- Reproducible builds: Rust is pinned (rust-toolchain.toml, 1.100.0), the
+  build folder's, Cargo's and the NDK's absolute paths are remapped in the
+  Rust and the C parts, and the release has no debug info (the APK's copy
+  was stripped anyway). CI builds the release APK twice from clean clones
+  in different folders and compares them; a release is only published if
+  a clean rebuild elsewhere is the signed APK but for its signature - so
+  F-Droid can ship our signed APK, and an install from GitHub, from our
+  F-Droid repository or from F-Droid updates from either.
+- The player library axross-amp 0.17.1: the audio output comes back after
+  it is lost and is let go while paused, a track without a cover gets one
+  made in code (the Cover face), a log that cannot be written no longer
+  stops the player.
+- Store texts and pictures in fastlane/metadata/android/ (English,
+  German), a privacy policy (docs/PRIVACY.md), the recipe for F-Droid and
+  an F-Droid repository of our own: https://c0decave.github.io/fdroid/repo
+  (fingerprint C365C3B1...28331B).
+- Every release has the debug APK beside the signed one
+  (`-arm64-v8a-debug.apk`, in the same SHA256SUMS): debuggable, more in its
+  log, installed beside the release.
+- The licence list in the APK is made for the Android build again (no
+  network crates since 0.1.1).
+
 ## 0.1.1 - 2026-11-27
 
 From the first phone's report on 0.1.0: the music stopped (and the app

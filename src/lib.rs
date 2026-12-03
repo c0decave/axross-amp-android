@@ -21,6 +21,7 @@
 
 pub use axross_amp as amp;
 
+pub mod about;
 pub mod backend;
 pub mod gesture;
 pub mod opener;

@@ -22,6 +22,12 @@
 #   - the activity destroyed (started anew with CLEAR_TASK: the process
 #     must end and start fresh) and, from Android 12 on, bold text switched
 #     on and off (no new activity at all);
+#   - the controls in portrait and landscape (scripts/ci/controls.sh): in
+#     place, inside the safe area, 48 dp, not overlapping, each tapped and
+#     doing its work; the list of faces and About in both orientations, a
+#     link in About going to the browser only when tapped; turned while
+#     playing and while paused: the same process, playback not opened
+#     again, the position and the state kept;
 #   - a monkey: random touches and keys within the app, seed logged;
 #   - all of it offline (airplane mode, no Wi-Fi, no mobile data), and the
 #     app with no network permission, no socket, not in the inet group.
@@ -58,6 +64,7 @@ ADB_BIN=$(command -v adb) || { echo "smoke: no adb on PATH"; exit 1; }
 adb() { timeout --kill-after=10 "$ADB_TIMEOUT" "$ADB_BIN" "$@"; }
 
 say() { printf '%s\n' "smoke: $*"; }
+. "$(dirname "${BASH_SOURCE[0]}")/ci/controls.sh"
 
 app_log() { adb logcat -d -s axrossamp:V 2>/dev/null; }
 
@@ -169,6 +176,141 @@ no_network() {
         | tr -d '\r' | awk -v u="$uid" '$8 == u' | wc -l)
     [ "${sockets:-0}" -eq 0 ] || { say "the app (uid $uid) has $sockets network sockets"; return 1; }
     say "no network: uid $uid not in the inet group (groups: ${groups:-none}), no network socket"
+}
+
+# The controls in portrait and landscape, turned there and back again
+# (scripts/ci/controls.sh): in place, inside the safe area, and each tap -
+# play/pause, 15 s on and back, the seek bar, next, previous, the list of
+# faces and About in it, the folder picker - doing its work.
+rotation_controls() {
+    say "the controls in portrait and landscape, turned there and back"
+    local failed=0
+    rm -f "$OUT/layout-report.txt"
+    ctl_rotate 0; ctl_check portrait taps || failed=1
+    ctl_rotate 1; ctl_check landscape taps || failed=1
+    ctl_rotate 0; ctl_check portrait-again || failed=1
+    ctl_rotate 1; ctl_check landscape-again || failed=1
+    ctl_rotate 0
+    [ "$failed" = 0 ] || { say "the controls failed in an orientation: $(tr '\n' ';' < "$OUT/layout-report.txt" | cut -c1-600)"; return 1; }
+    healthy "the controls in both orientations" || return 1
+    # (the long track playing again for what follows)
+    start_activity --esa amp.paths "/sdcard/Android/data/$PACKAGE/files/music/0-long.wav" || return 1
+    sleep 3
+}
+
+# About: the list of faces opened from the top bar (where its buttons are,
+# the app's layout line says), About at the list's top right, the panel
+# checked in portrait, its first link tapped - nothing opened before the
+# tap, then the browser's business: the app itself still has no socket -,
+# turned to landscape with About open, Close, the list checked in
+# landscape, About again and Back to the list, turned back to portrait with
+# the list open, Back out of it. The music plays on throughout.
+about() {
+    say "About: from the list of faces, in portrait and landscape, a link, and back"
+    local opened
+    rm -f "$OUT/layout-report.txt"
+    CTL_LABEL=about
+    CTL_FAILED=0
+    ctl_rotate 0
+    ctl_show_controls || { say "the controls do not show"; return 1; }
+    ctl_verify faces folder files >/dev/null || return 1
+    ctl_tap faces || return 1
+    sleep 2
+    ctl_verify about >/dev/null || return 1
+    app_log | grep "faces list: About at" | tail -n 1
+    screenshot about-list
+    ctl_tap about || return 1
+    sleep 1
+    ctl_verify faces folder files close link >/dev/null || return 1
+    screenshot about
+    healthy "About" || return 1
+
+    opened=$(app_log | grep -c "about: opening")
+    [ "$opened" = 0 ] || { say "a link was opened before it was tapped"; return 1; }
+    ctl_tap link || return 1
+    wait_for_line "about: opening https://github.com/c0decave/axross in the browser" 5 \
+        || { say "the link did not go to the browser"; return 1; }
+    sleep 4
+    say "after the link: $(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus)"
+    screenshot about-link
+    start_activity || return 1
+    sleep 2
+    no_network || return 1
+    healthy "the link" || return 1
+
+    ctl_rotate 1
+    ctl_verify faces folder files close >/dev/null || { say "About in landscape: $(tail -n 3 "$OUT/layout-report.txt" | tr '\n' ';')"; return 1; }
+    screenshot about-landscape
+    ctl_tap close || return 1
+    sleep 1
+    ctl_verify about >/dev/null || { say "the list is not back after Close"; return 1; }
+    screenshot about-list-landscape
+    ctl_tap about || return 1
+    sleep 1
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+    ctl_layout | grep -q " close=" && { say "Back did not close About"; return 1; }
+    ctl_verify about >/dev/null || { say "Back from About did not return to the list"; return 1; }
+    ctl_rotate 0
+    ctl_verify about >/dev/null || { say "the list turned to portrait: $(tail -n 3 "$OUT/layout-report.txt" | tr '\n' ';')"; return 1; }
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+    ctl_layout | grep -q " about=" && { say "Back did not close the list"; return 1; }
+    [ "$(session_state)" = 3 ] || { say "the music stopped on About: $(session_line)"; return 1; }
+    adb shell dumpsys activity activities | grep -q "mResumedActivity.*$PACKAGE\|ResumedActivity.*$PACKAGE" \
+        || { say "the app is not in front after About and Back"; return 1; }
+    healthy "back from About" || return 1
+}
+
+# Turned while the music plays and while it is paused (the user's report:
+# what happens to the buttons, and to the music, between portrait and
+# landscape): the same process, playback not opened again (no new
+# "opening" line), the same track, the position going on while playing and
+# standing while paused, the state (playing / paused) kept.
+# (the newest "opening FILE (..., track N)": the player starting a track)
+last_opening() { app_log | grep -E "opening .*, track [0-9]+\)" | tail -n 1; }
+rotation_keeps_state() {
+    say "turned while playing and while paused: the state kept, nothing started again"
+    local pid opened title p0 p1 s0 s1 r started
+    pid=$(app_pid)
+    wait_state 3 10 || { say "not playing before the turns"; return 1; }
+    sleep 16
+    opened=$(last_opening)
+    title=$(app_log | grep "playing: " | tail -n 1 | sed -n 's/.* s into //p')
+    p0=$(played)
+    started=$(date +%s)
+    for r in 1 0 3 0 1 0; do
+        ctl_rotate "$r"
+        [ "$(app_pid)" = "$pid" ] || { say "the process changed on the turn to $r"; return 1; }
+        [ "$(session_state)" = 3 ] || { say "not playing after the turn to $r: $(session_line)"; return 1; }
+    done
+    # (the debug APK says where it is every 15 s: long enough for one more)
+    while [ $(($(date +%s) - started)) -lt 34 ]; do sleep 1; done
+    p1=$(played)
+    say "playing through 6 turns: ${p0:-?} s -> ${p1:-?} s into ${title:-?}"
+    [ "$(last_opening)" = "$opened" ] \
+        || { say "playback was opened again on a turn: $(last_opening)"; return 1; }
+    [ "$(app_log | grep "playing: " | tail -n 1 | sed -n 's/.* s into //p')" = "$title" ] \
+        || { say "another track after the turns"; return 1; }
+    [ "${p1:-0}" -ge $(( ${p0:-0} + 15 )) ] || { say "the position did not go on through the turns"; return 1; }
+
+    media_key KEYCODE_MEDIA_PAUSE
+    wait_state 2 5 || { say "the pause key did not pause"; return 1; }
+    s0=$(session_position)
+    for r in 1 0 3 0; do
+        ctl_rotate "$r"
+        [ "$(app_pid)" = "$pid" ] || { say "the process changed on the turn to $r (paused)"; return 1; }
+        [ "$(session_state)" = 2 ] || { say "no longer paused after the turn to $r: $(session_line)"; return 1; }
+    done
+    s1=$(session_position)
+    say "paused through 4 turns: ${s0:-?} ms -> ${s1:-?} ms"
+    [ -n "$s0" ] && [ -n "$s1" ] && [ $(( s1 - s0 )) -le 1000 ] && [ $(( s0 - s1 )) -le 1000 ] \
+        || { say "the position moved while paused"; return 1; }
+    [ "$(last_opening)" = "$opened" ] \
+        || { say "playback was opened again on a turn while paused"; return 1; }
+    media_key KEYCODE_MEDIA_PLAY
+    wait_state 3 5 || { say "the play key did not play after the turns"; return 1; }
+    healthy "the turns while playing and paused" || return 1
 }
 
 start_activity() {
@@ -420,6 +562,9 @@ PY
     # (the long track again for the rest)
     start_activity --esa amp.paths "$dir/0-long.wav" || return 1
     wait_for_line "opening 0-long.wav (to play" 15 || true
+    about || return 1
+    rotation_controls || return 1
+    rotation_keeps_state || return 1
     adb shell input keyevent KEYCODE_HOME
     sleep 1
 
@@ -504,6 +649,9 @@ PY
 
 timeout 300 "$ADB_BIN" wait-for-device || { say "no device"; exit 1; }
 say "API $API"
+# (a larger log: the steps read the app's lines back, and the system's own
+# would push them out of the default 256 KiB)
+adb logcat -G 8M >/dev/null 2>&1 || true
 say "installing $APK"
 # (an install takes longer than other calls on an emulator just booted:
 # its own time limit, and once more if the first did not end)

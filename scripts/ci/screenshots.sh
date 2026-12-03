@@ -109,6 +109,18 @@ sleep 1
 adb shell input tap "$(px 60)" "$(px 80)"
 sleep 2
 shot 11-faces-list
+say "About (the list's top right; where, the app's log says)"
+about=$(adb logcat -d -s axrossamp:V | tr -d '\r' | sed -n 's/.*faces list: About at \([0-9]*\),\([0-9]*\).*/\1 \2/p' | tail -n 1)
+if [ -n "$about" ]; then
+    # shellcheck disable=SC2086
+    adb shell input tap $about
+    sleep 2
+    shot 12-about
+    adb shell input keyevent KEYCODE_BACK
+    sleep 1
+else
+    say "no About button in the log"
+fi
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 say "the media notification"
@@ -153,6 +165,53 @@ sleep 9
 shot 16-landscape-face
 adb shell wm user-rotation lock 0 >/dev/null 2>&1
 adb shell settings put system user_rotation 0
+
+# The controls at several screen sizes, turned to landscape and back twice,
+# with the 3-button navigation (on the side in landscape) and a display
+# cutout too (scripts/ci/controls.sh): screenshots rot-*.png, every step's
+# layout checked, the controls tapped once in each orientation per size;
+# what was found: layout-report.txt (a finding does not stop the shots).
+. "$ROOT/scripts/ci/controls.sh"
+rm -f "$OUT/layout-report.txt"
+adb shell am start -W -n "$PACKAGE/$ACTIVITY" --esa amp.paths "$paths" >/dev/null
+sleep 3
+sizes() {
+    # name, size in pixels, density: 360x640 dp, 411x891 dp, 412x915 dp
+    # (the Pixel 6's own), a tablet's 800x1280 dp
+    echo "small 720x1280 320"
+    echo "common 1080x2340 420"
+    echo "tall 1080x2400 420"
+    echo "tablet 1600x2560 320"
+}
+while read -r name size dpi; do
+    say "size $name: $size at $dpi dpi"
+    adb shell wm size "$size"
+    adb shell wm density "$dpi"
+    sleep 4
+    ctl_rotate 0; ctl_check "$name-portrait" taps || true
+    ctl_rotate 1; ctl_check "$name-landscape" taps || true
+    ctl_rotate 0; ctl_check "$name-portrait-2" || true
+    ctl_rotate 1; ctl_check "$name-landscape-2" || true
+    ctl_rotate 3; ctl_check "$name-landscape-other-side" || true
+    ctl_rotate 0
+done < <(sizes)
+adb shell wm size reset
+adb shell wm density reset
+for overlay in com.android.internal.systemui.navbar.threebutton com.android.internal.display.cutout.emulation.tall; do
+    label=${overlay##*.}
+    say "the size of the Pixel 6 with $overlay"
+    adb shell cmd overlay enable "$overlay" >/dev/null 2>&1 || { say "no overlay $overlay"; continue; }
+    sleep 6
+    ctl_rotate 0; ctl_check "$label-portrait" taps || true
+    ctl_rotate 1; ctl_check "$label-landscape" taps || true
+    ctl_rotate 3; ctl_check "$label-landscape-other-side" taps || true
+    ctl_rotate 0; ctl_check "$label-portrait-2" || true
+    adb shell cmd overlay disable "$overlay" >/dev/null 2>&1
+    sleep 4
+done
+ctl_rotate 0
+adb shell wm user-rotation lock 0 >/dev/null 2>&1
+cat "$OUT/layout-report.txt" 2>/dev/null
 adb shell am broadcast -a com.android.systemui.demo -e command exit >/dev/null
 adb logcat -d -s axrossamp:V > "$OUT/app-log.txt"
 ls -l "$OUT"

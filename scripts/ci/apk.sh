@@ -57,13 +57,19 @@ step "The APK's signature (scripts/ci/verify-apk.sh)" bash scripts/ci/verify-apk
     unzip -l "$APK" | grep -E 'lib/.*\.so' || true
 } | annotate notice "The debug APK"
 
-# (the release APK built twice from clean clones in different folders, as
-# F-Droid builds it: byte for byte the same? Told, not yet a failure)
-if ! bash scripts/ci/reproducible.sh twice; then
-    echo "::warning::the release build is not reproducible yet (scripts/ci/reproducible.sh)"
-fi
+# (the release APK built twice from clean clones in different folders, Cargo
+# homes and NDK paths, as F-Droid builds it: byte for byte the same, or CI
+# fails - proven first in run 46031179547)
+bash scripts/ci/reproducible.sh twice
 
+# Gradle's dependency checksums: once android/gradle/verification-metadata.xml
+# is committed, Gradle checks every artefact it resolves against it (and
+# fails on one it does not list). Without it, the file it would be is
+# written here - SHA-1 as well as SHA-256, so the entries can be compared
+# with the checksum files Maven repositories publish - over a debug and a
+# release build (a release also resolves lint's artefacts), to be reviewed
+# and committed (the screenshots job puts it on the branch "screenshots").
 if [ ! -f android/gradle/verification-metadata.xml ]; then
     step "Gradle's dependency checksums (to review and commit)" \
-        gradle_retrying -p android -PskipCargo --write-verification-metadata sha256 assembleDebug
+        gradle_retrying -p android -PskipCargo --write-verification-metadata sha1,sha256 assembleDebug assembleRelease
 fi

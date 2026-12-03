@@ -55,6 +55,7 @@ final class Bridge {
     static final int CALL_LEAVE = 6;
     static final int CALL_SCREEN_ON = 7;
     static final int CALL_PLAYBACK = 8;
+    static final int CALL_OPEN_URL = 9;
 
     // Java -> Rust (event)
     static final int EVENT_INSETS = 1;
@@ -372,6 +373,9 @@ final class Bridge {
                     Playback.get(activity).update(arg);
                     askForNotifications(arg);
                     return 0;
+                case CALL_OPEN_URL:
+                    activity.runOnUiThread(() -> openUrl(arg));
+                    return 0;
                 case CALL_SCREEN_ON: {
                     // (posted: never waited for - see keep_screen_on in
                     // src/platform/android.rs)
@@ -392,6 +396,31 @@ final class Bridge {
         } catch (RuntimeException e) {
             Log.e(TAG, "call " + what + " failed", e);
             return -1;
+        }
+    }
+
+    /**
+     * A link the user tapped (About): the browser opens it. Only the
+     * project's own https pages - the app itself has no network permission
+     * and opens no connection; the browser does.
+     */
+    private void openUrl(String url) {
+        Uri uri = Uri.parse(url);
+        boolean ours = "https".equals(uri.getScheme())
+                && ("github.com".equals(uri.getHost()) && uri.getPath() != null
+                        && uri.getPath().startsWith("/c0decave/")
+                    || "c0decave.github.io".equals(uri.getHost()));
+        if (!ours) {
+            Log.w(TAG, "not opened: not one of the project's pages");
+            return;
+        }
+        try {
+            Intent view = new Intent(Intent.ACTION_VIEW, uri);
+            view.addCategory(Intent.CATEGORY_BROWSABLE);
+            activity.startActivity(view);
+        } catch (android.content.ActivityNotFoundException e) {
+            android.widget.Toast.makeText(activity, "No browser to open " + url,
+                    android.widget.Toast.LENGTH_LONG).show();
         }
     }
 

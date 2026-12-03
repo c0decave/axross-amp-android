@@ -13,6 +13,7 @@
 //! desktop's flash guard over them ([`viz::draw`]): no setting here turns
 //! the guard off or loosens its limits.
 
+use crate::about;
 use crate::amp::analyzer::Analyzer;
 use crate::amp::engine::{self, Art};
 use crate::amp::meters::Meters;
@@ -107,6 +108,14 @@ pub struct Screen {
     insets: [i32; 4],
     controls: bool,
     faces_open: bool,
+    /// The About panel (over the list of faces; Back returns to the list).
+    about_open: bool,
+    /// The list was just opened: where its About button is goes to the log.
+    log_about_place: bool,
+    /// The controls drawn this frame, where (debug APK: the layout goes to
+    /// the log when it changes - for the rotation test, scripts/smoke_test.sh).
+    drawn: Vec<(&'static str, Rect)>,
+    last_layout: String,
     /// When the screen was touched last (egui's clock).
     touched: f64,
     drag_from: Option<Pos2>,
@@ -244,6 +253,10 @@ impl Screen {
             insets: [0; 4],
             controls: true,
             faces_open: false,
+            about_open: false,
+            log_about_place: false,
+            drawn: Vec::new(),
+            last_layout: String::new(),
             touched: 0.0,
             drag_from: None,
             drag_to: None,
@@ -538,6 +551,32 @@ impl Screen {
         viz::draw(&frame, self.face, &mut self.viz_state);
     }
 
+    /// The debug APK: the screen, the safe area and every control drawn, in
+    /// pixels, whenever they change (a rotation, the insets, a panel shown) -
+    /// the rotation test reads it to check and tap them.
+    fn log_layout(&mut self, screen: Rect, safe: Rect, pixels_per_point: f32) {
+        if !watch::names() {
+            return;
+        }
+        let px = |r: Rect| {
+            format!(
+                "{:.0},{:.0},{:.0},{:.0}",
+                r.min.x * pixels_per_point,
+                r.min.y * pixels_per_point,
+                r.max.x * pixels_per_point,
+                r.max.y * pixels_per_point
+            )
+        };
+        let mut line = format!("layout: screen {} safe {} |", px(screen), px(safe));
+        for (name, rect) in &self.drawn {
+            line.push_str(&format!(" {name}={}", px(*rect)));
+        }
+        if line != self.last_layout {
+            platform::log_line(&line);
+            self.last_layout = line;
+        }
+    }
+
     /// The display without what the system covers, in points.
     fn safe(&self, screen: Rect, pixels_per_point: f32) -> Rect {
         let [left, top, right, bottom] = self.insets.map(|px| px as f32 / pixels_per_point);
@@ -567,15 +606,22 @@ impl Screen {
         let faces = Rect::from_min_size(row.min, vec2(width, TOUCH));
         let files = Rect::from_min_size(pos2(row.max.x - width, row.min.y), vec2(width, TOUCH));
         let folder = files.translate(vec2(-(width + 8.0), 0.0));
+        self.drawn
+            .extend([("faces", faces), ("folder", folder), ("files", files)]);
         if text_button(ui, faces, "faces", "Faces", self.faces_open).clicked() {
+            tapped("faces");
             self.faces_open = !self.faces_open;
+            self.about_open = false;
+            self.log_about_place = self.faces_open;
         }
         if text_button(ui, folder, "folder", "Folder", false).clicked() && !self.picking {
+            tapped("folder");
             self.picking = true;
             self.note.clear();
             platform::pick_folder();
         }
         if text_button(ui, files, "files", "Files", false).clicked() && !self.picking {
+            tapped("files");
             self.picking = true;
             self.note.clear();
             platform::pick_files();
@@ -652,6 +698,7 @@ impl Screen {
         } else {
             0.0
         };
+        self.drawn.push(("seek", bar));
         let (now_at, released) = seek_bar(ui, bar, self.seeking.unwrap_or(fraction), can_seek);
         let now = ui.input(|i| i.time);
         if can_seek {
@@ -671,6 +718,7 @@ impl Screen {
             // tap nor a drag - simply no finger down any more)
             let let_go = released || !ui.input(|i| i.pointer.any_down());
             if let_go && let Some(at) = self.seeking.take() {
+                tapped(&format!("seek {at:.2}"));
                 self.player.wind_to(at as f64 * duration);
             }
         } else {
@@ -685,11 +733,20 @@ impl Screen {
         let enabled = self.player.has_tracks();
         let at =
             |k: f32| Rect::from_center_size(pos2(centre.x + k * step, centre.y), Vec2::splat(size));
+        self.drawn.extend([
+            ("previous", at(-2.0)),
+            ("back", at(-1.0)),
+            ("play", at(0.0)),
+            ("on", at(1.0)),
+            ("next", at(2.0)),
+        ]);
         let previous = icon_button(ui, at(-2.0), "previous", Icon::Previous, enabled);
         if self.hold(ui, &previous, -1.0, now) {
+            tapped("previous");
             self.player.previous();
         }
         if icon_button(ui, at(-1.0), "back", Icon::Back, enabled).clicked() {
+            tapped("back");
             self.player.skip(-BUTTON_SKIP);
         }
         let icon = if self.player.transport.wants_playing() {
@@ -698,13 +755,16 @@ impl Screen {
             Icon::Play
         };
         if icon_button(ui, at(0.0), "play", icon, enabled).clicked() {
+            tapped("play");
             self.toggle();
         }
         if icon_button(ui, at(1.0), "on", Icon::On, enabled).clicked() {
+            tapped("on");
             self.player.skip(BUTTON_SKIP);
         }
         let next = icon_button(ui, at(2.0), "next", Icon::Next, enabled);
         if self.hold(ui, &next, 1.0, now) {
+            tapped("next");
             self.player.next();
         }
     }
@@ -821,8 +881,45 @@ impl Screen {
             Id::unique("face-list-ground"),
             Sense::click_and_drag(),
         );
+        // (About: the list's top right, as its first button - before the
+        // faces, so Tab and a D-pad reach it first)
+        let inner = area.shrink(8.0);
+        let about_width = 112.0_f32.min(inner.width());
+        let about = Rect::from_min_size(
+            pos2(inner.max.x - about_width, inner.min.y),
+            vec2(about_width, TOUCH),
+        );
+        if std::mem::take(&mut self.log_about_place) && watch::names() {
+            // (where the smoke test and the screenshots tap, in pixels)
+            let ppp = ui.ctx().pixels_per_point();
+            platform::log_line(&format!(
+                "faces list: About at {:.0},{:.0}",
+                about.center().x * ppp,
+                about.center().y * ppp
+            ));
+        }
+        self.drawn.push(("about", about));
+        let mut open_about = false;
+        ui.scope_builder(UiBuilder::new().max_rect(about), |ui| {
+            let button = egui::Button::new(RichText::new("About").size(16.0).color(TEXT))
+                .min_size(vec2(about_width, TOUCH));
+            if ui
+                .add(button)
+                .on_hover_text("About axross-amp: version, licence, source code")
+                .clicked()
+            {
+                open_about = true;
+            }
+        });
+        if open_about {
+            tapped("about");
+            self.about_open = true;
+            platform::log_line("about: shown");
+            return;
+        }
         let mut chosen = None;
-        ui.scope_builder(UiBuilder::new().max_rect(area.shrink(8.0)), |ui| {
+        let below = Rect::from_min_max(pos2(inner.min.x, about.max.y + 4.0), inner.max);
+        ui.scope_builder(UiBuilder::new().max_rect(below), |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
@@ -849,6 +946,76 @@ impl Screen {
         if let Some(key) = chosen {
             self.set_face(key);
             self.faces_open = false;
+        }
+    }
+
+    /// About: the user's words, the version, the licence, and links that
+    /// open in the browser (the app itself has no network).
+    fn about(&mut self, ui: &mut Ui, safe: Rect) {
+        let top = safe.min.y + TOUCH + 16.0;
+        let area = Rect::from_min_max(pos2(safe.min.x, top), safe.max).shrink2(vec2(12.0, 8.0));
+        ui.painter()
+            .rect_filled(area, 12.0, Color32::from_rgba_unmultiplied(12, 16, 20, 242));
+        ui.interact(area, Id::unique("about-ground"), Sense::click_and_drag());
+        let mut close = false;
+        let mut open = None;
+        // (where Close and the first link are: in the debug APK's layout line)
+        let mut placed: Vec<(&'static str, Rect)> = Vec::new();
+        ui.scope_builder(UiBuilder::new().max_rect(area.shrink(12.0)), |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let width = ui.available_width();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("axross-amp").size(22.0).color(TEXT).strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let button = ui.add(
+                                egui::Button::new(RichText::new("Close").size(16.0).color(TEXT))
+                                    .min_size(vec2(96.0, TOUCH)),
+                            );
+                            placed.push(("close", button.rect));
+                            if button.clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.label(
+                        RichText::new(about::version_line(watch::names()))
+                            .size(15.0)
+                            .color(DIM),
+                    );
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(about::TEXT).size(17.0).color(TEXT));
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(about::LICENCE).size(15.0).color(DIM));
+                    ui.add_space(12.0);
+                    for (i, link) in about::LINKS.iter().enumerate() {
+                        let text = RichText::new(link.label).size(17.0).color(TEXT);
+                        let button = egui::Button::new(text).min_size(vec2(width, TOUCH + 4.0));
+                        let button = ui.add(button).on_hover_text(link.url);
+                        if i == 0 {
+                            // (the first link: the one the smoke test taps)
+                            placed.push(("link", button.rect));
+                        }
+                        if button.clicked() {
+                            open = Some(link.url);
+                        }
+                        ui.label(RichText::new(link.url).size(13.0).color(DIM));
+                        ui.add_space(6.0);
+                    }
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(about::NO_NETWORK).size(14.0).color(DIM));
+                    ui.add_space(8.0);
+                });
+        });
+        self.drawn.extend(placed);
+        if let Some(url) = open {
+            tapped("link");
+            platform::open_url(url);
+        }
+        if close {
+            tapped("close");
+            self.about_open = false;
         }
     }
 }
@@ -882,10 +1049,13 @@ impl Screen {
             self.touched = now;
         }
         let safe = self.safe(screen, ctx.pixels_per_point());
+        self.drawn.clear();
         // Back: out of the list of faces, else out of the app (to the home
         // screen; the activity stays as it is)
         if ui.input(|i| i.key_pressed(egui::Key::BrowserBack) || i.key_pressed(egui::Key::Escape)) {
-            if self.faces_open {
+            if self.about_open {
+                self.about_open = false;
+            } else if self.faces_open {
                 self.faces_open = false;
             } else {
                 platform::leave();
@@ -900,6 +1070,7 @@ impl Screen {
         if self.faces_open {
             if picture.clicked() {
                 self.faces_open = false;
+                self.about_open = false;
             }
         } else {
             if picture.drag_started() {
@@ -964,12 +1135,15 @@ impl Screen {
         if self.controls || self.faces_open {
             self.top_bar(ui, screen, safe);
         }
-        if self.faces_open {
+        if self.faces_open && self.about_open {
+            self.about(ui, safe);
+        } else if self.faces_open {
             self.face_list(ui, safe);
         } else if self.controls {
             self.bottom_panel(ui, screen, safe);
         }
 
+        self.log_layout(screen, safe, ctx.pixels_per_point());
         self.frames += 1;
         if self.frames == 1 {
             // (the line the emulator's smoke test waits for)
@@ -1116,6 +1290,14 @@ fn one_line(ui: &mut Ui, rect: Rect, text: &str, size: f32, colour: Color32) {
     ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         ui.add(egui::Label::new(RichText::new(text).size(size).color(colour)).truncate());
     });
+}
+
+/// A control's action ran (debug APK's log: the rotation test checks that
+/// a tap where the control is drawn reaches it).
+fn tapped(name: &str) {
+    if watch::names() {
+        platform::log_line(&format!("tap: {name}"));
+    }
 }
 
 /// A button with a word on it, at least a touch target high.
