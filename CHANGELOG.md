@@ -31,11 +31,21 @@ About; the buttons checked in portrait and landscape.
   - Switching the navigation mode (gesture / three buttons) - or, on
     Android 12+, a wallpaper whose colours change the system's - is a
     change no manifest can list: Android makes the activity anew, and the
-    app simply vanished, its music too. It now comes back by itself in a
-    new process with the list and the place restored, paused.
+    app simply vanished, its music too. **Work in progress:** the player
+    now saves where it is before its process ends; if the app was in
+    front, a small helper in a process of its own starts it afresh once
+    the old process is gone, and the music plays on if it played (at most
+    three times a minute); in the background the app never pops up over
+    another app - it ends quietly with its place kept and offers "tap to
+    play on" in a notification. Tested in CI's emulators only (see
+    below); not yet on a phone.
   - Back out of the list of faces or About counts as a touch: the
     controls under it no longer left at once when the last touch was more
     than a few seconds ago.
+  - Very narrow or short windows (split screen, a cover screen): under
+    240 points wide the row has three buttons (previous, play, next - the
+    double tap on the picture's sides still skips 15 s); a window too short
+    for the top bar and the panel shows the panel alone.
   CI proves it on every push in the emulators (API 28, 34, 36): the debug
   APK logs where each control is drawn, and `scripts/ci/controls.sh`
   checks every control inside the safe area, at least 48 dp, none
@@ -43,11 +53,14 @@ About; the buttons checked in portrait and landscape.
   15 s back and on, the seek bar, previous, next, Faces, About, Folder);
   About and the list of faces are turned while open; turned six times
   while playing and four times while paused, the process, the track, the
-  position and the state are kept and the track is not opened again; the
-  navigation mode is switched and back. Unit tests sweep the panel's
-  layout over screen sizes from 240 to 1400 points. The screenshots job
-  runs the checks at four screen sizes, with three-button navigation and
-  a display cutout.
+  position and the state are kept and the track is not opened again; an
+  overlay is changed (the navigation mode, the cutout's emulation on API
+  28) with the app in front and playing, and with the music playing in the
+  background. Unit tests sweep the panel's layout over windows from 150
+  to 1400 points. The screenshots job runs the checks at four screen
+  sizes (all passed); under three-button navigation and a display cutout
+  they could not run in its last run, as the app did not come back after
+  the overlay change there.
 - Supply chain: pin-project-lite 0.2.19 (0.2.17 is yanked: crates.io
   yanked 0.2.7-0.2.18 for a soundness fix), here and in the axross-amp
   submodule's lock and reviewed baseline (the entry reviewed for
@@ -64,6 +77,17 @@ About; the buttons checked in portrait and landscape.
   release (AGP 8.13.0, no library in the app).
 - README.md is short (what it is, screenshots, install); the full text is
   in docs/README-full.md.
+- Fail closed: a build (CI) or a release without
+  `android/gradle/verification-metadata.xml` stops instead of building
+  unverified; CI also builds the way F-Droid's recipe does (no mirror of
+  Maven Central) with the checksums enforced, and checks the Gradle
+  wrapper's distribution checksum against services.gradle.org.
+- About's links open the browser in a task of its own (the launcher icon
+  no longer opened a browser stacked on the player).
+- A frame whose reported size is absurd (once 2^32 points while the
+  surface came back) is not drawn into; the player's process ends with
+  `_exit` instead of running exit handlers in a process whose other
+  threads still run.
 
 - Reproducible builds: Rust is pinned (rust-toolchain.toml, 1.100.0), the
   build folder's, Cargo's and the NDK's absolute paths are remapped in the

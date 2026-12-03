@@ -15,4 +15,4 @@
 <p><b>Privacy</b></p>
 <p>No network permission and no network code: no tracking, no ads, no update check, no crash reporting, nothing downloaded. It works the same in airplane mode. What it keeps (the list picked last and where it was) stays on the phone.</p>
 
-<p>The player is axross-amp's own library (Rust: symphonia, cpal, egui, wgpu), the same code as on the desktop. Android 9 or later, arm64.</p>
+<p>The player is axross-amp's own library (Rust: symphonia, cpal, egui, wgpu), the same code as on the desktop. Android 9 or later (8.x installs but is untested), arm64.</p>

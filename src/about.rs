@@ -31,7 +31,7 @@ pub const LINKS: &[Link] = &[
         url: "https://github.com/c0decave/axross-amp/releases",
     },
     Link {
-        label: "F-Droid repository: c0decave.github.io/fdroid/repo",
+        label: "F-Droid repository (c0decave.github.io/fdroid)",
         url: "https://c0decave.github.io/fdroid/",
     },
 ];

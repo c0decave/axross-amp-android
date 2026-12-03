@@ -16,7 +16,8 @@ reports from phones welcome.
 
 **Android 9 (API 28) to 16 (API 36) are supported** and tested in CI's
 emulators (API 28, 34, 36); Android 8.0 / 8.1 (API 26 / 27) install and are
-run in CI, but are not a promise.
+run in CI (reported, not required), but are untested on phones and not a
+promise.
 
 > **Photosensitivity warning.** The visualizations move with the music. They
 > are guarded against flashes, red flashes and patterns by the same flash
@@ -79,8 +80,13 @@ run in CI, but are not a promise.
 - Swiping the app away from the recent apps ends it, the music too (the
   player lives with the activity's process: see docs/ARCHITECTURE.md).
   For the same reason, switching the navigation mode (or, on Android 12+,
-  a wallpaper that changes the system's colours) starts the app afresh:
-  the list and the place come back, paused.
+  a wallpaper that changes the system's colours) ends the player's
+  process: in front, the app starts afresh by itself and plays on; in the
+  background it ends quietly (never popping up over another app), keeps
+  its place and offers "tap to play on" in a notification. Work in
+  progress: tested in CI's emulators, not yet on phones.
+- The system's font size and right-to-left languages are not followed
+  (egui draws at fixed sizes, left to right).
 - No media library (MediaStore), no shuffle or repeat in the screen yet;
   the face is not remembered between starts.
 - No equalizer, playlists, internet radio, settings, colour schemes other

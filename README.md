@@ -11,7 +11,8 @@ compiled for Android, with a touch screen around it.
   and a headset.
 - MP3, FLAC, Ogg Vorbis, Opus, AAC / ALAC, WAV, AIFF and more; gapless.
 - **Fully offline**: no network permission, no network code, no tracking.
-- Android 9 to 16 (arm64). **A pre-release.** Reports from phones are welcome.
+- Android 9 to 16 (arm64; 8.x installs but is untested). **A pre-release.**
+  Reports from phones are welcome.
 
 > **Photosensitivity warning.** The visualizations move with the music. They
 > are limited by the desktop's flash guard (WCAG 2.3.1 / 2.3.2), but they are

@@ -15,4 +15,4 @@
 <p><b>Datenschutz</b></p>
 <p>Keine Netzwerkberechtigung und kein Netzwerkcode: kein Tracking, keine Werbung, keine Update-Prüfung, keine Absturzberichte, nichts wird heruntergeladen. Im Flugmodus funktioniert alles genauso. Was die App sich merkt (die zuletzt gewählte Liste und die Position) bleibt auf dem Telefon.</p>
 
-<p>Der Player ist axross-amps eigene Bibliothek (Rust: symphonia, cpal, egui, wgpu), derselbe Code wie auf dem Desktop. Android 9 oder neuer, arm64.</p>
+<p>Der Player ist axross-amps eigene Bibliothek (Rust: symphonia, cpal, egui, wgpu), derselbe Code wie auf dem Desktop. Android 9 oder neuer (8.x lässt sich installieren, ist aber ungetestet), arm64.</p>
