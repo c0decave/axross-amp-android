@@ -49,10 +49,14 @@ About; the buttons checked in portrait and landscape.
   yanked 0.2.7-0.2.18 for a soundness fix), here and in the axross-amp
   submodule's lock and reviewed baseline (the entry reviewed for
   axross-android-buddy; an early exception to the 14 days, decided on
-  2026-12-02). Gradle's checksums of the Android Gradle Plugin and what
-  it pulls in are now written with SHA-1 and SHA-256 over a debug and a
-  release build, to be reviewed and committed
-  (`android/gradle/verification-metadata.xml`).
+  2026-12-02). **Gradle's dependencies are verified by checksum**
+  (`android/gradle/verification-metadata.xml`, SHA-1 and SHA-256 of the
+  465 artefacts a debug and a release build resolve; Gradle fails on any
+  other): written by CI, reviewed - 340 match Maven Central's published
+  SHA-1, 123 are Google's repository's own, 2 are Google's build of a name
+  Maven Central holds another upload of (transform-api, checked against
+  AOSP's prebuilts) - and committed. No Gradle dependency changed in this
+  release (AGP 8.13.0, no library in the app).
 - README.md is short (what it is, screenshots, install); the full text is
   in docs/README-full.md.
 

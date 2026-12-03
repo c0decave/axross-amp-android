@@ -337,8 +337,9 @@ What the apk and smoke jobs run is in `scripts/ci/` (the tools' versions in
 `scripts/ci/versions.env`, the NDK's in `android/gradle.properties`); a
 failing step leaves its reason as an annotation of the job.
 
-Not covered by the gate yet: Gradle's own dependencies (the Android Gradle
-Plugin and what it pulls from Google's Maven repository) and the tools
+Gradle's own dependencies (the Android Gradle Plugin and what it pulls in)
+are verified by checksum (`android/gradle/verification-metadata.xml`,
+reviewed: see ARCHITECTURE.md). Not covered by a gate yet: the tools
 installed in CI (cargo-ndk from crates.io with its own lock, Gradle, the
 NDK). The APK contains no Java library - only this repository's two classes.
 See [docs/ARCHITECTURE.md](ARCHITECTURE.md), "Supply chain".
