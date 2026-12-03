@@ -209,7 +209,7 @@ rotation_controls() {
 # the list open, Back out of it. The music plays on throughout.
 about() {
     say "About: from the list of faces, in portrait and landscape, a link, and back"
-    local opened
+    local opened backs
     rm -f "$OUT/layout-report.txt"
     CTL_LABEL=about
     CTL_FAILED=0
@@ -226,19 +226,6 @@ about() {
     ctl_verify faces folder files close link >/dev/null || return 1
     screenshot about
     healthy "About" || return 1
-
-    opened=$(app_log | grep -c "about: opening")
-    [ "$opened" = 0 ] || { say "a link was opened before it was tapped"; return 1; }
-    ctl_tap link || return 1
-    wait_for_line "about: opening https://github.com/c0decave/axross in the browser" 5 \
-        || { say "the link did not go to the browser"; return 1; }
-    sleep 4
-    say "after the link: $(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus)"
-    screenshot about-link
-    start_activity || return 1
-    sleep 2
-    no_network || return 1
-    healthy "the link" || return 1
 
     ctl_rotate 1
     ctl_verify faces folder files close >/dev/null || { say "About in landscape: $(tail -n 3 "$OUT/layout-report.txt" | tr '\n' ';')"; return 1; }
@@ -258,6 +245,36 @@ about() {
     adb shell input keyevent KEYCODE_BACK
     sleep 2
     ctl_layout | grep -q " about=" && { say "Back did not close the list"; return 1; }
+
+    # (the link last: what the browser does - a first-run screen, or the
+    # emulator's own web view shell crashing on API 26 - is not the app's)
+    ctl_show_controls || { say "the controls do not show"; return 1; }
+    ctl_verify faces >/dev/null || return 1
+    ctl_tap faces || return 1
+    sleep 2
+    ctl_verify about >/dev/null || return 1
+    ctl_tap about || return 1
+    sleep 1
+    ctl_verify faces folder files close link >/dev/null || return 1
+    opened=$(app_log | grep -c "about: opening")
+    [ "$opened" = 0 ] || { say "a link was opened before it was tapped"; return 1; }
+    ctl_tap link || return 1
+    wait_for_line "about: opening https://github.com/c0decave/axross in the browser" 5 \
+        || { say "the link did not go to the browser"; return 1; }
+    sleep 4
+    say "after the link: $(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus)"
+    screenshot about-link
+    start_activity || return 1
+    sleep 2
+    no_network || return 1
+    healthy "the link" || return 1
+    # (out of About and the list - as far as they are still open)
+    backs=0
+    while ctl_layout | grep -q " close=\| about=" && [ "$backs" -lt 3 ]; do
+        adb shell input keyevent KEYCODE_BACK
+        sleep 2
+        backs=$((backs + 1))
+    done
     [ "$(session_state)" = 3 ] || { say "the music stopped on About: $(session_line)"; return 1; }
     adb shell dumpsys activity activities | grep -q "mResumedActivity.*$PACKAGE\|ResumedActivity.*$PACKAGE" \
         || { say "the app is not in front after About and Back"; return 1; }
