@@ -56,7 +56,7 @@ smoke() {
     } | annotate "$([ "$rc" -eq 0 ] && echo notice || echo error)" "Smoke test on API $api"
     # (what the rotation, About and overlay steps found: told on success too)
     grep "^smoke:" "$CI_LOGS/smoke.log" \
-        | grep -E "About|after the link|link step|controls \(|turned|playing through|paused through|overlay|made anew|saved before|restart|play on|quietly|stays behind|layout problem|events:|lmk:" \
+        | grep -E "About|after the link|link step|controls \(|turned|playing through|paused through|overlay|made anew|saved before|restart|play on|quietly|stays behind|layout problem|events:|lmk:|monkey|seek|the list ended|died" \
         | head -n 40 | annotate notice "The rotation and About steps (API $api)"
     if [ "$rc" -ne 0 ]; then
         tail -n 70 "$out/app-log.txt" 2>/dev/null | annotate error "The app's own log (API $api)"
@@ -64,6 +64,10 @@ smoke() {
             | grep -E 'AndroidRuntime|FATAL|DEBUG +:|libc +:|linker|UnsatisfiedLink|dlopen|NativeActivity|axross|wgpu|RustPanic|Vulkan|EGL|ActivityManager: (Start proc|Process|Force)|ActivityTaskManager: (START|Displayed)' \
             | head -n 90 | annotate error "logcat, the telling lines (API $api)"
         tail -n 40 "$CI_LOGS/smoke.log" | annotate error "The smoke test's own output (API $api)"
+        # (why the process died: the crash buffer, the log's fatal signals
+        # and kills, the event log, the monkey's own last lines)
+        grep -E "^smoke:   (crash|log|events|lmk|monkey): " "$CI_LOGS/smoke.log" | head -n 90 \
+            | annotate error "Why the process died (API $api)"
         # (what a health check found - before the app's lines the tail shows)
         grep -A16 "the log says\|the crash log says" "$CI_LOGS/smoke.log" | head -n 40 \
             | annotate error "What the health check found (API $api)"

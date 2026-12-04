@@ -9,7 +9,7 @@ Every control NAME must be there, inside the screen and inside the safe area
 (not under a system bar, the display cutout or the gesture area), at least
 48 dp each way where it is a button, and not overlapping another control.
 Prints "NAME CX CY" (the centre, in pixels) for each, and for the seek bar
-also "seek25 X Y" (a quarter along); a problem: the reasons on stderr,
+also "seek25 X Y" (a quarter along) and "seek100 X Y" (the very end); a problem: the reasons on stderr,
 exit status 1.
 """
 import sys
@@ -62,6 +62,8 @@ def main():
             # (the bar's line runs 12 points in from either end)
             inset = 12 * density / 160
             print(f"seek25 {x0 + inset + (x1 - x0 - 2 * inset) * 0.25:.0f} {(y0 + y1) / 2:.0f}")
+            # (past the line's end: the bar takes the tap as 1.00)
+            print(f"seek100 {x1 - inset / 2:.0f} {(y0 + y1) / 2:.0f}")
     if problems:
         print("\n".join(problems), file=sys.stderr)
         sys.exit(1)

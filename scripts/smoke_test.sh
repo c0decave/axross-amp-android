@@ -136,6 +136,21 @@ gone_why() {
     adb shell dumpsys activity processes </dev/null 2>/dev/null | tr -d '\r' | grep -A3 "$PACKAGE" | head -n 8 | sed 's/^/smoke:   /'
 }
 
+# Why the app's process died (a crash, a kill, or its own deliberate end):
+# the crash buffer (tombstones' summaries, Java crashes), the main log's
+# fatal signals, crashes and kills, the event log (gone_why) and, after a
+# monkey, its own last lines - all as "smoke:" lines, so the job's
+# annotations show them (the logs themselves cannot be downloaded here).
+died_why() {
+    adb logcat -d -b crash 2>/dev/null | tr -d '\r' | tail -n 30 | sed 's/^/smoke:   crash: /'
+    adb logcat -d 2>/dev/null | tr -d '\r' \
+        | grep -E "Fatal signal|DEBUG +:|libc +:|AndroidRuntime: (FATAL|Process)|ActivityManager: (Process .*axrossamp.* has died|Killing [0-9]+:io\.github\.c0decave)|lowmemorykiller|lmkd|axrossamp.*(panic|made anew|leaving the process|destroyed|too often)" \
+        | tail -n 25 | sed 's/^/smoke:   log: /'
+    gone_why
+    [ -n "${1:-}" ] && [ -f "$1" ] && tail -n 15 "$1" | sed 's/^/smoke:   monkey: /'
+    return 0
+}
+
 # The app's media session as `dumpsys media_session` shows it: its
 # PlaybackState line, its state (2 paused, 3 playing), its position (ms).
 session_line() {
@@ -777,6 +792,7 @@ PY
     about || return 1
     rotation_controls || return 1
     rotation_keeps_state || return 1
+    seek_to_end || return 1
     adb shell input keyevent KEYCODE_HOME
     sleep 1
 
@@ -855,12 +871,75 @@ PY
 
     no_network || return 1
 
-    say "monkey: $MONKEY_EVENTS events, seed $SEED"
-    adb shell monkey -p "$PACKAGE" --pct-syskeys 0 --pct-appswitch 0 --throttle 50 -s "$SEED" "$MONKEY_EVENTS" > "$OUT/monkey.txt" 2>&1
-    sleep 3
-    [ -n "$(app_pid)" ] || { say "the process died under the monkey (seed $SEED)"; tail -n 20 "$OUT/monkey.txt"; return 1; }
-    healthy "the monkey (seed $SEED)" || return 1
+    # (first the seed under which the process died in release run
+    # 47399954659 on API 34, then a new one)
+    monkey_run 10751 || return 1
+    monkey_run "$SEED" || return 1
     return 0
+}
+
+# A monkey with seed $1 over the app. The process must live through it -
+# or, if it ended, that must be the app's own logged restart (made anew by
+# a change no manifest can list, back in a new process within 20 s); any
+# other end is a death, told with its cause (died_why).
+monkey_run() {
+    local seed=$1 pid_before log="$OUT/monkey-$1.txt" waited=0
+    pid_before=$(app_pid)
+    say "monkey: $MONKEY_EVENTS events, seed $seed"
+    adb logcat -c
+    adb shell monkey -p "$PACKAGE" --pct-syskeys 0 --pct-appswitch 0 --throttle 50 -s "$seed" "$MONKEY_EVENTS" > "$log" 2>&1
+    sleep 3
+    if [ -n "$(app_pid)" ] && [ "$(app_pid)" = "$pid_before" ]; then
+        healthy "the monkey (seed $seed)" || { died_why "$log"; return 1; }
+        return 0
+    fi
+    if app_log | grep -q "made anew (a change no manifest can list) while shown: started afresh"; then
+        while [ -z "$(app_pid)" ] && [ "$waited" -lt 20 ]; do sleep 1; waited=$((waited + 1)); done
+        if [ -n "$(app_pid)" ]; then
+            say "(the monkey made the activity anew: the app restarted itself - its own logged restart, back in process $(app_pid))"
+            app_log | grep -E "made anew|restart:|restored:" | tail -n 4 | sed 's/^/smoke:   /'
+            healthy "the monkey (seed $seed)" || { died_why "$log"; return 1; }
+            return 0
+        fi
+    fi
+    local pid_after
+    pid_after=$(app_pid)
+    say "the process died under the monkey (seed $seed; process before ${pid_before:-none}, after ${pid_after:-none})"
+    died_why "$log"
+    return 1
+}
+
+# Paused long enough for the output to be let go (5 s), the seek bar's
+# very end tapped, then play: the output opens again and the stream ends
+# at once - the list's end (what the monkey did, seed 10751, just before
+# the process died in release run 47399954659). The process must live on.
+seek_to_end() {
+    say "paused (the output let go), seeked to the very end, then play: the list ends, the app lives on"
+    local pid
+    pid=$(app_pid)
+    adb logcat -c
+    media_key KEYCODE_MEDIA_PAUSE
+    wait_state 2 5 || { say "not paused"; return 1; }
+    sleep 7
+    CTL_LABEL=seek-end
+    CTL_FAILED=0
+    ctl_show_controls || { say "the controls do not show"; return 1; }
+    ctl_verify seek >/dev/null || return 1
+    # shellcheck disable=SC2046
+    ctl_tap seek $(ctl_where seek100) seek || return 1
+    app_log | grep "tap: seek" | tail -n 1 | sed 's/^/smoke:   /'
+    media_key KEYCODE_MEDIA_PLAY
+    sleep 8
+    if [ "$(app_pid)" != "$pid" ]; then
+        say "the process died at the end of the list (process before $pid, after $(app_pid))"
+        died_why
+        return 1
+    fi
+    say "the list ended, the process lives on (state $(session_state))"
+    healthy "the end of the list after a seek to the end" || { died_why; return 1; }
+    # (the long track again for what follows)
+    start_activity --esa amp.paths "/sdcard/Android/data/$PACKAGE/files/music/0-long.wav" || return 1
+    sleep 3
 }
 
 timeout 300 "$ADB_BIN" wait-for-device || { say "no device"; exit 1; }
