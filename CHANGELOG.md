@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 - unreleased
+## 0.1.2 - 2026-12-04
 
 For F-Droid: a build anyone can repeat byte for byte, and the store texts;
 About; the buttons checked in portrait and landscape.
@@ -99,10 +99,11 @@ About; the buttons checked in portrait and landscape.
   a clean rebuild elsewhere is the signed APK but for its signature - so
   F-Droid can ship our signed APK, and an install from GitHub, from our
   F-Droid repository or from F-Droid updates from either.
-- The player library axross-amp 0.17.1: the audio output comes back after
-  it is lost and is let go while paused, a track without a cover gets one
-  made in code (the Cover face), a log that cannot be written no longer
-  stops the player.
+- The player library axross-amp 0.17.2 (the release tag `v0.17.2`): from
+  0.17.1 the audio output comes back after it is lost and is let go while
+  paused, a track without a cover gets one made in code (the Cover face),
+  a log that cannot be written no longer stops the player; 0.17.2's
+  Bluetooth *Keep connected* is the Linux desktop's only (not built here).
 - Store texts and pictures in fastlane/metadata/android/ (English,
   German), a privacy policy (docs/PRIVACY.md), the recipe for F-Droid and
   an F-Droid repository of our own: https://c0decave.github.io/fdroid/repo

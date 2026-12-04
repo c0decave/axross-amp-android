@@ -266,12 +266,11 @@ And the gate's reviewed baseline (`axross-amp/security/cargo_baseline/`) is
 read from the same commit; `Cargo.lock` here holds no crate the desktop's
 does not (`scripts/check_pins.py` checks that).
 
-The submodule points at axross-amp's branch `android-pin-project-lite-0.2.19`:
-axross-amp 0.17.1 with no network code in the Android build (`ureq`, the
-internet radio and the update's fetcher on desktops only; axross-amp's
-`main`, 754c2ec) and pin-project-lite 0.2.19 in its lock and its reviewed
-baseline (0.2.17 is yanked). It is on GitHub, so this repository's CI can
-fetch it.
+The submodule points at axross-amp's release tag `v0.17.2`: no network
+code in the Android build (`ureq`, the internet radio and the update's
+fetcher on desktops only) and pin-project-lite 0.2.19 in its lock and its
+reviewed baseline (0.2.17 is yanked). A release of this app points it at a
+tag of axross-amp, so F-Droid's build fetches the same commit.
 
 ## Signing
 
