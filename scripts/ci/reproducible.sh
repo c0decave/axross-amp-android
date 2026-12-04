@@ -110,6 +110,17 @@ against() {
         build_in "$WORK/fdroid/build/io.github.c0decave.axrossamp" "$WORK/fdroid/cargo" "$WORK/rebuilt.apk"
     python3 -m venv "$WORK/venv"
     "$WORK/venv/bin/pip" install -q --require-hashes -r scripts/ci/apksigcopier-requirements.txt
+    # (apksigcopier runs apksigner from PATH: the newest of the SDK's
+    # build-tools that runs with this JDK, as verify-apk.sh picks it)
+    local candidate
+    for candidate in $(ls -d "${ANDROID_HOME:?}"/build-tools/*/apksigner 2>/dev/null | sort -V -r); do
+        if "$candidate" --version >/dev/null 2>&1; then
+            PATH="$(dirname "$candidate"):$PATH"
+            export PATH
+            break
+        fi
+    done
+    command -v apksigner >/dev/null || { echo "no apksigner under $ANDROID_HOME/build-tools runs" | annotate error "apksigner missing"; return 1; }
     if "$WORK/venv/bin/apksigcopier" compare "$signed" --unsigned "$WORK/rebuilt.apk"; then
         echo "$(basename "$signed") is the rebuilt APK, signed" | annotate notice "Reproducible: the signed APK is this commit's build"
     else
