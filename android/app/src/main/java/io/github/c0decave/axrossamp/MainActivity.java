@@ -149,9 +149,10 @@ public final class MainActivity extends NativeActivity {
         boolean changing = isChangingConfigurations();
         Playback playback = Playback.peek();
         boolean playing = playback != null && playback.state == Playback.PLAYING;
-        if (changing) {
-            Bridge.event(Bridge.EVENT_SAVE_NOW, 200, 0, 0, 0, null);
-        }
+        // (the place in the track kept before the process ends - for any
+        // end: made anew, the task removed from the recent apps, Back's
+        // finish)
+        Bridge.event(Bridge.EVENT_SAVE_NOW, 200, 0, 0, 0, null);
         bridge.release();
         if (changing) {
             boolean front = shownAtChange || inFront();

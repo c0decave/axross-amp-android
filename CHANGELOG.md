@@ -41,6 +41,9 @@ About; the buttons checked in portrait and landscape.
     notification; where it does not (Android 14 and 16) the music plays
     on, and the restart comes when the app is brought to the front.
     Tested in CI's emulators only (see below); not yet on a phone.
+  - The player saves where it is before its process ends, whatever ends
+    it (also the task swiped away from the recent apps), waiting at most
+    200 ms for it.
   - Back out of the list of faces or About counts as a touch: the
     controls under it no longer left at once when the last touch was more
     than a few seconds ago.

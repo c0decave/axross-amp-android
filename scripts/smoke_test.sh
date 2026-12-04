@@ -896,7 +896,8 @@ monkey_run() {
     local seed=$1 pid_before log="$OUT/monkey-$1.txt" waited=0
     pid_before=$(app_pid)
     say "monkey: $MONKEY_EVENTS events, seed $seed"
-    adb logcat -c
+    # (every buffer, the event log too: what is read after is this run's)
+    adb logcat -b main -b system -b crash -b events -c 2>/dev/null || adb logcat -c
     adb shell monkey -v -v -p "$PACKAGE" --pct-syskeys 0 --pct-appswitch 0 --throttle 50 -s "$seed" "$MONKEY_EVENTS" > "$log" 2>&1
     sleep 3
     if [ -n "$(app_pid)" ] && [ "$(app_pid)" = "$pid_before" ]; then
@@ -911,6 +912,28 @@ monkey_run() {
             healthy "the monkey (seed $seed)" || { died_why "$log"; return 1; }
             return 0
         fi
+    fi
+    # The user's way to end the app: its task removed from the recent apps
+    # (the monkey's random keys reach HOME and APP_SWITCH, its touches the
+    # launcher's overview) - the activity goes with its task and the
+    # process with the activity, as documented. Told apart from a death
+    # only by the system's own record of it (wm_destroy_activity,
+    # "finish-imm:remove-task", and the task removed), with no crash of the
+    # app's in the crash buffer - and the app must start again, its list
+    # restored, healthy.
+    local removed
+    removed=$(adb logcat -d -b events 2>/dev/null | tr -d '\r' \
+        | grep -E "wm_destroy_activity: .*$PACKAGE/[^,]*MainActivity,finish-imm:remove-task" | tail -n 1)
+    if [ -n "$removed" ] && ! adb logcat -d -b crash 2>/dev/null | grep -q "$PACKAGE"; then
+        say "(the monkey removed the app's task from the recent apps - the user's way to end it: the app ended with its task, as it should)"
+        printf '%s\n' "$removed" | sed 's/^/smoke:   events: /'
+        adb logcat -d -b events 2>/dev/null | tr -d '\r' | grep -E "wm_task_removed: .*$PACKAGE" | tail -n 1 | sed 's/^/smoke:   events: /'
+        adb logcat -c
+        start_activity || return 1
+        wait_for_line "restored:" 30 || { say "not restored after the task was removed"; died_why "$log"; return 1; }
+        app_log | grep "restored:" | tail -n 1 | sed 's/^/smoke:   /'
+        healthy "after the monkey (seed $seed) removed the task" || { died_why "$log"; return 1; }
+        return 0
     fi
     local pid_after
     pid_after=$(app_pid)
