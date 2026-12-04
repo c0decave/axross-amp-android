@@ -66,7 +66,7 @@ smoke() {
         tail -n 40 "$CI_LOGS/smoke.log" | annotate error "The smoke test's own output (API $api)"
         # (why the process died: the crash buffer, the log's fatal signals
         # and kills, the event log, the monkey's own last lines)
-        grep -E "^smoke:   (crash|log|events|lmk|monkey): " "$CI_LOGS/smoke.log" | head -n 90 \
+        grep -E "^smoke:   (crash|log|events|lmk|monkey|recents): " "$CI_LOGS/smoke.log" | head -n 120 \
             | annotate error "Why the process died (API $api)"
         # (what a health check found - before the app's lines the tail shows)
         grep -A16 "the log says\|the crash log says" "$CI_LOGS/smoke.log" | head -n 40 \

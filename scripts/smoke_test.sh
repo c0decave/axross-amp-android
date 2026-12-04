@@ -147,7 +147,17 @@ died_why() {
         | grep -E "Fatal signal|DEBUG +:|libc +:|AndroidRuntime: (FATAL|Process)|ActivityManager: (Process .*axrossamp.* has died|Killing [0-9]+:io\.github\.c0decave)|lowmemorykiller|lmkd|axrossamp.*(panic|made anew|leaving the process|destroyed|too often)" \
         | tail -n 25 | sed 's/^/smoke:   log: /'
     gone_why
-    [ -n "${1:-}" ] && [ -f "$1" ] && tail -n 15 "$1" | sed 's/^/smoke:   monkey: /'
+    # (who finished or destroyed the activity, and why: the window
+    # manager's events carry the reason - "app-request", "remove-task" ...)
+    adb logcat -d -b events 2>/dev/null | tr -d '\r' \
+        | grep -E "wm_finish_activity|wm_destroy_activity|wm_task_removed|wm_task_moved|wm_task_to_front|wm_create_activity|wm_set_resumed_activity|wm_on_destroy_called|wm_stop_activity" \
+        | grep -E "axross|nexuslauncher|launcher" | tail -n 25 | sed 's/^/smoke:   events: /'
+    adb shell dumpsys activity recents </dev/null 2>/dev/null | tr -d '\r' | grep -E "Recent #|realActivity|affinity" | head -n 12 | sed 's/^/smoke:   recents: /'
+    if [ -n "${1:-}" ] && [ -f "$1" ]; then
+        # (the monkey's last events before it gave up - it logs each with -v -v)
+        grep -v -E "^ *(arg=|data=)" "$1" | grep -E -B25 "crashed at event|CRASH|NOT RESPONDING|Monkey aborted" | grep -v "Free RAM\|K: \|RAM:" | tail -n 30 | sed 's/^/smoke:   monkey: /'
+        tail -n 6 "$1" | sed 's/^/smoke:   monkey: /'
+    fi
     return 0
 }
 
@@ -887,7 +897,7 @@ monkey_run() {
     pid_before=$(app_pid)
     say "monkey: $MONKEY_EVENTS events, seed $seed"
     adb logcat -c
-    adb shell monkey -p "$PACKAGE" --pct-syskeys 0 --pct-appswitch 0 --throttle 50 -s "$seed" "$MONKEY_EVENTS" > "$log" 2>&1
+    adb shell monkey -v -v -p "$PACKAGE" --pct-syskeys 0 --pct-appswitch 0 --throttle 50 -s "$seed" "$MONKEY_EVENTS" > "$log" 2>&1
     sleep 3
     if [ -n "$(app_pid)" ] && [ "$(app_pid)" = "$pid_before" ]; then
         healthy "the monkey (seed $seed)" || { died_why "$log"; return 1; }
