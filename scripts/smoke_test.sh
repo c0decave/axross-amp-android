@@ -89,6 +89,32 @@ wait_for_line() {
     return 1
 }
 
+# Waits (at most $1 s) until the app's running process has said
+# "restored:" - its own line, told by its pid (logcat's third field): a line
+# of an earlier process does not count, and one said before the caller's
+# start does - the system or the monkey may have started the app again
+# already (CI run 48647501898, API 34: the monkey's relaunch said
+# "restored:" before the log was cleared, and the step's own start only
+# reached the running activity, "result code=3"). Never clear the log
+# between the end and this wait.
+wait_restored() {
+    local seconds=$1 waited=0 now
+    while [ "$waited" -lt "$seconds" ]; do
+        now=$(app_pid)
+        if [ -n "$now" ] && restored_line "$now" | grep -q .; then
+            return 0
+        fi
+        sleep 2
+        waited=$((waited + 2))
+    done
+    return 1
+}
+
+# The "restored:" line of process $1 (none: nothing).
+restored_line() {
+    app_log | tr -d '\r' | awk -v p="$1" '$3 == p && /restored:/' | tail -n 1
+}
+
 screenshot() {
     adb exec-out screencap -p > "$OUT/screen-$1.png" 2>/dev/null || true
 }
@@ -438,7 +464,7 @@ wait_restart() {
         sleep 1
         waited=$((waited + 1))
         now=$(app_pid)
-        if [ -n "$now" ] && [ "$now" != "$old" ] && app_log | grep -q "restored:"; then
+        if [ -n "$now" ] && [ "$now" != "$old" ] && restored_line "$now" | grep -q .; then
             RESTARTED=yes
             return 0
         fi
@@ -528,10 +554,9 @@ overlay_background() {
         else
             say "ended quietly in the background (no play-on notification seen)"
         fi
-        adb logcat -c
         start_activity || return 1
-        wait_for_line "restored:" 30 || { say "nothing restored after the change in the background"; gone_why; return 1; }
-        app_log | grep "restored:" | tail -n 1 | sed 's/^/smoke:   /'
+        wait_restored 30 || { say "nothing restored after the change in the background"; gone_why; return 1; }
+        restored_line "$(app_pid)" | sed 's/^/smoke:   /'
     fi
     in_front || { say "the app is not in front after it was started again"; return 1; }
     healthy "the overlay change in the background" || return 1
@@ -823,24 +848,24 @@ PY
     sleep 2
     adb shell am force-stop "$PACKAGE"
     sleep 2
-    adb logcat -c
     start_activity || return 1
-    if ! wait_for_line "restored:" 30; then
+    if ! wait_restored 30; then
         say "nothing restored after a force-stop"
         return 1
     fi
-    app_log | grep "restored:" | tail -n 1
+    restored_line "$(app_pid)"
     pid=$(app_pid)
     say "restart after the process was killed"
+    # (the system may start it again by itself: its "restored:" counts -
+    # the log is not cleared in between, the process told by its pid)
     adb shell run-as "$PACKAGE" kill -9 "$pid" 2>/dev/null || adb shell am force-stop "$PACKAGE"
     sleep 3
-    adb logcat -c
     start_activity || return 1
-    if ! wait_for_line "restored:" 30; then
-        say "nothing restored after the process was killed"
+    if ! wait_restored 30 || [ "$(app_pid)" = "$pid" ]; then
+        say "nothing restored after the process was killed (process before $pid, now $(app_pid))"
         return 1
     fi
-    app_log | grep "restored:" | tail -n 1
+    restored_line "$(app_pid)"
     pid=$(app_pid)
     healthy "the restarts" || return 1
 
@@ -928,10 +953,16 @@ monkey_run() {
         say "(the monkey removed the app's task from the recent apps - the user's way to end it: the app ended with its task, as it should)"
         printf '%s\n' "$removed" | sed 's/^/smoke:   events: /'
         adb logcat -d -b events 2>/dev/null | tr -d '\r' | grep -E "wm_task_removed: .*$PACKAGE" | tail -n 1 | sed 's/^/smoke:   events: /'
-        adb logcat -c
+        # (the monkey may have started the app again already - its own
+        # MAIN intent: then this start only reaches the running activity,
+        # and the new process's "restored:" is in the log from before)
         start_activity || return 1
-        wait_for_line "restored:" 30 || { say "not restored after the task was removed"; died_why "$log"; return 1; }
-        app_log | grep "restored:" | tail -n 1 | sed 's/^/smoke:   /'
+        if ! wait_restored 30 || [ "$(app_pid)" = "$pid_before" ]; then
+            say "not restored after the task was removed (process before ${pid_before:-none}, now $(app_pid))"
+            died_why "$log"
+            return 1
+        fi
+        restored_line "$(app_pid)" | sed 's/^/smoke:   /'
         healthy "after the monkey (seed $seed) removed the task" || { died_why "$log"; return 1; }
         return 0
     fi
