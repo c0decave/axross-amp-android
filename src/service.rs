@@ -429,6 +429,10 @@ impl Thread {
                 match command {
                     platform::MEDIA_PLAY => p.play(),
                     platform::MEDIA_PAUSE | platform::MEDIA_STOP => p.pause(),
+                    platform::MEDIA_PAUSE_REFUSED => {
+                        p.pause();
+                        p.status = platform::REFUSED_STATUS.into();
+                    }
                     platform::MEDIA_TOGGLE => {
                         p.toggle();
                     }
@@ -455,6 +459,10 @@ impl Thread {
     /// screen are told, the state kept.
     fn after(&mut self) {
         let wanted = self.player.transport.wants_playing();
+        // (playing again: why it paused by itself is said no more)
+        if wanted && self.player.status == platform::REFUSED_STATUS {
+            self.player.status.clear();
+        }
         // (the focus is asked for when music is to play; given up on a
         // pause)
         if wanted && !self.focus_asked {
@@ -627,6 +635,7 @@ fn media_name(command: i32) -> &'static str {
         platform::MEDIA_FORWARD => "fast forward",
         platform::MEDIA_REWIND => "rewind",
         platform::MEDIA_SEEK_TO => "seek",
+        platform::MEDIA_PAUSE_REFUSED => "pause (Android refused the playback service)",
         _ => "unknown",
     }
 }
@@ -745,6 +754,29 @@ mod tests {
         until("the track before", || handle.title() == "1 one");
         platform::dispatch(platform::EVENT_MEDIA, platform::MEDIA_NEXT, 0, 0, 0, "");
         until("the next track", || handle.title() == "2 two");
+
+        // (Android refused the playback service its foreground: paused,
+        // and the status says why - until it plays again, the user's play
+        // from the notification or a headset)
+        platform::dispatch(platform::EVENT_MEDIA, platform::MEDIA_PLAY, 0, 0, 0, "");
+        until("playing again", || handle.transport.wants_playing());
+        platform::dispatch(
+            platform::EVENT_MEDIA,
+            platform::MEDIA_PAUSE_REFUSED,
+            0,
+            0,
+            0,
+            "",
+        );
+        until("paused for the refused service, and why", || {
+            !handle.transport.wants_playing() && handle.status() == platform::REFUSED_STATUS
+        });
+        platform::dispatch(platform::EVENT_MEDIA, platform::MEDIA_PLAY, 0, 0, 0, "");
+        until("playing again, the reason gone", || {
+            handle.transport.wants_playing() && handle.status() != platform::REFUSED_STATUS
+        });
+        platform::dispatch(platform::EVENT_MEDIA, platform::MEDIA_PAUSE, 0, 0, 0, "");
+        until("paused", || !handle.transport.wants_playing());
 
         // (hidden: kept at once, the list and the track)
         handle.shown(false);

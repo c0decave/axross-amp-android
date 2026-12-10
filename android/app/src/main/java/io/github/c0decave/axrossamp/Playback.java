@@ -31,12 +31,18 @@ final class Playback {
     private static final String TAG = "axrossamp";
     static final String CHANNEL = "playback";
     static final int NOTIFICATION = 1;
+    /** Why the music paused by itself (2 is MainActivity's "play on"). */
+    static final int REFUSED_NOTIFICATION = 3;
 
     // PlaybackState's states, as the Rust side counts them
-    static final int NONE = 0;
-    static final int STOPPED = 1;
-    static final int PAUSED = 2;
-    static final int PLAYING = 3;
+    static final int NONE = ServicePlan.NONE;
+    static final int STOPPED = ServicePlan.STOPPED;
+    static final int PAUSED = ServicePlan.PAUSED;
+    static final int PLAYING = ServicePlan.PLAYING;
+
+    /** Why the music paused by itself: Android refused the playback service (PlaybackService.refused). */
+    static final String REFUSED = "Paused: Android did not let the music play on in the background."
+            + " Press play to go on.";  // (src/platform/mod.rs, REFUSED_STATUS: the same)
 
     private static Playback instance;
 
@@ -63,6 +69,8 @@ final class Playback {
     private String title = "";
     private String artist = "";
     private String album = "";
+    /** Said in the notification instead of the artist (REFUSED), or null. */
+    private volatile String note;
 
     private Playback(Context context) {
         this.context = context;
@@ -204,15 +212,89 @@ final class Playback {
         main.post(() -> PlaybackService.follow(context, newState));
     }
 
+    /**
+     * The playback service was refused (a note: REFUSED), or is in the
+     * foreground again (null). With a note, two notifications at once -
+     * there may be no service to post them: the media one (its play button;
+     * the note in its text, shown below Android 13) kept up with the state
+     * ({@link #followAlone}) until the service has it again, and one of its
+     * own that says why (Android 13+ draws media notifications from the
+     * session, without their text).
+     */
+    void refused(String why) {
+        String was = note;
+        note = why;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) {
+            return;
+        }
+        if (why == null) {
+            if (was != null) {
+                manager.cancel(REFUSED_NOTIFICATION);
+            }
+            return;
+        }
+        notifyAlone();
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(context, CHANNEL)
+                : new Notification.Builder(context);
+        builder.setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle("Music paused")
+                .setContentText(why)
+                .setStyle(new Notification.BigTextStyle().bigText(why))
+                .setContentIntent(openApp(context))
+                .setAutoCancel(true);
+        try {
+            manager.notify(REFUSED_NOTIFICATION, builder.build());
+        } catch (RuntimeException e) {
+            Log.w(TAG, "no notification: " + e);
+        }
+    }
+
+    /** No service, the state changed: the notification of a refusal (if up) follows it, or goes. */
+    void followAlone(int newState) {
+        if (note == null) {
+            return;
+        }
+        if (newState == PLAYING || newState == PAUSED) {
+            notifyAlone();
+        } else {
+            note = null;
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.cancel(NOTIFICATION);
+            }
+        }
+    }
+
+    /** The notification was swiped away: no note any more. */
+    void dismissedAlone() {
+        note = null;
+    }
+
+    private void notifyAlone() {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) {
+            return;
+        }
+        try {
+            manager.notify(NOTIFICATION, notification());
+        } catch (RuntimeException e) {
+            // (Android 13+ without the notification permission)
+            Log.w(TAG, "no notification: " + e);
+        }
+    }
+
     /** The media notification for the current state. */
     Notification notification() {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(context, CHANNEL)
                 : new Notification.Builder(context);
         boolean playing = state == PLAYING;
+        String why = note;
         builder.setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle(title.isEmpty() ? "axross-amp" : title)
-                .setContentText(artist.isEmpty() ? album : artist)
+                .setContentText(why != null ? why : artist.isEmpty() ? album : artist)
                 .setContentIntent(session.getController().getSessionActivity())
                 .setDeleteIntent(MediaActions.intent(context, MediaActions.DISMISS))
                 .setVisibility(Notification.VISIBILITY_PUBLIC)

@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **Music handed over as a list ends plays on in the background** (CI run
+  48647501898, API 34): a new list handed over right as the old one ended
+  left the playback service ended - "stopped" ended it at once, and the
+  "playing" that followed a moment later only reached the service object
+  that was being destroyed. The music played on without a foreground
+  service; Android 12+ refused every later start from the background
+  (`ForegroundServiceStartNotAllowedException`), and with the screen off
+  the process froze at 65 s. Now the service stays 5 s after the music
+  stops and plays on in the same service if music comes back in that time;
+  a service asked to end counts as gone at once, so a later play starts a
+  new one; the app shown with music playing and no service starts it. If
+  Android still refuses the service, the music is paused - never playing
+  on into a frozen process - and the app, its notification and one of its
+  own say why; play (the notification's, a headset's, the app's) goes on.
+  The decisions live in `ServicePlan` (no Android in it), tested on the
+  JVM in CI (`scripts/ci/java-tests.sh`); the Rust side's part (the pause
+  with its reason, gone again on play) in the player's unit test.
+- **Smoke test**: a new list handed over as the old one ends (at once, 1 s
+  and 3 s after), then the app hidden and the screen off: the same
+  playback service, in the foreground, the position going on; the playback
+  service's foreground checked in the background and screen-off steps too.
+  A restart's `restored:` is now the running process's own line, told by
+  its pid, and the log is no longer cleared between the end and the start:
+  the monkey's own relaunch had said it before the clear, and the step's
+  start only reached the running activity (`result code=3`) - "not
+  restored" for a healthy app.
 - **serde_json 1.0.157** (RUSTSEC-2026-0649, RUSTSEC-2026-0650) and
   **serde 1.0.228** (with serde_core and serde_derive; 1.0.229 was yanked
   on crates.io): the supply-chain gate refuses serde_json 1.0.154 now.

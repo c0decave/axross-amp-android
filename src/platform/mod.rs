@@ -70,6 +70,16 @@ pub const MEDIA_REWIND: i32 = 8;
 /// To `b` milliseconds into the track (the notification's, the lock
 /// screen's seek bar).
 pub const MEDIA_SEEK_TO: i32 = 9;
+/// Not the user's: Android refused the playback service its foreground
+/// (Android 12+ from the background, PlaybackService.refused) - the music
+/// is paused, the status says why ([`REFUSED_STATUS`]), until it plays
+/// again. Playing on without the service would end in a frozen process.
+pub const MEDIA_PAUSE_REFUSED: i32 = 10;
+
+/// The status while paused for [`MEDIA_PAUSE_REFUSED`] (Playback.REFUSED
+/// says the same in the notification).
+pub const REFUSED_STATUS: &str =
+    "Paused: Android did not let the music play on in the background. Press play to go on.";
 
 // android.media.AudioManager's AUDIOFOCUS_* values
 const FOCUS_GAIN: i32 = 1;

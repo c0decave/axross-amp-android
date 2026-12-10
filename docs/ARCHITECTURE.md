@@ -144,15 +144,23 @@ Java's side (framework classes only, no AndroidX): `Playback` holds one
 `MediaSession` for the process and builds the `MediaStyle` notification;
 `PlaybackService` is a foreground service of the type mediaPlayback while
 music plays (out of the foreground, its notification dismissable, while
-paused; ended when nothing is left to play or the notification is swiped
-away); `MediaActions` takes the notification's buttons as broadcasts (they
-work with the app in the background, where a service start would not).
-The player tells every change through `CALL_PLAYBACK` (state, position,
-length, title, artist, album). Android 9 needs FOREGROUND_SERVICE, 10+ the
-type in the manifest, 14+ FOREGROUND_SERVICE_MEDIA_PLAYBACK and the type at
-`startForeground`; 12+ allows the service's start only from the user's
-play and the session's or notification's commands - a start refused
-elsewhere is logged, and the music plays on.
+paused; ended 5 s after nothing is left to play - unless music plays again
+in that time, a new list handed over as the old one ended: then the same
+service plays on - or when the notification is swiped away);
+`MediaActions` takes the notification's buttons as broadcasts (they work
+with the app in the background, where a service start would not). The
+service's decisions live in `ServicePlan`, free of Android and tested on
+the JVM (`scripts/ci/java-tests.sh`). The player tells every change
+through `CALL_PLAYBACK` (state, position, length, title, artist, album).
+Android 9 needs FOREGROUND_SERVICE, 10+ the type in the manifest, 14+
+FOREGROUND_SERVICE_MEDIA_PLAYBACK and the type at `startForeground`; 12+
+allows the service's start only from the app in front, the user's play and
+the session's or notification's commands. A start or a return to the
+foreground refused elsewhere pauses the music (`MEDIA_PAUSE_REFUSED`: the
+status, the notification and one of its own say why) - music playing on
+without the service would stop when the process is frozen, the screen off,
+while the lock screen still said it played; the app shown again with music
+playing and no service starts it.
 
 The state is kept in the app's files (`saved.rs`: the picked tracks, the
 current one, the position) and the pickers' read permissions are taken as

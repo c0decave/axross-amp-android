@@ -210,6 +210,38 @@ wait_state() {
     return 1
 }
 
+# The app's playback service runs in the foreground (what keeps the process
+# - and the music - with the app hidden and the screen off).
+service_foreground() {
+    adb shell dumpsys activity services "$PACKAGE" </dev/null 2>/dev/null | tr -d '\r' \
+        | grep -q "isForeground=true"
+}
+
+# The app's lines that say Android refused its playback service (none:
+# nothing) - the music would then pause by itself, or before that fix,
+# play on into a frozen process.
+refusals() {
+    app_log | tr -d '\r' | grep -E "playback service could not|the music paused: Android" | tail -n 4
+}
+
+# The service, in the foreground, and no refusal in the log ($1: when).
+service_kept() {
+    local found
+    found=$(refusals)
+    if [ -n "$found" ]; then
+        say "$1: Android refused the playback service"
+        printf '%s\n' "$found" | sed 's/^/smoke:   /'
+        return 1
+    fi
+    if ! service_foreground; then
+        say "$1: the playback service is not in the foreground"
+        app_log | tr -d '\r' | grep -E "playback service" | tail -n 6 | sed 's/^/smoke:   /'
+        adb shell dumpsys activity services "$PACKAGE" </dev/null 2>/dev/null | tr -d '\r' \
+            | grep -E "ServiceRecord|isForeground|startRequested" | head -n 6 | sed 's/^/smoke:   /'
+        return 1
+    fi
+}
+
 # The seconds into the track the app said last while playing (the debug
 # APK logs it every 15 s and at every change).
 played() {
@@ -647,6 +679,56 @@ run() {
     return 0
 }
 
+# A new list handed over just as the old one ends (CI run 48647501898, API
+# 34): the list's end - "stopped" - and the new list's "playing" a moment
+# apart. The service used to be ended at the end and then only "shown" as
+# it was being destroyed: the music played on without it, Android 14
+# refused every later start from the background, and with the screen off
+# the process froze. The playback service must stay through it - in the
+# foreground, the same one, not ended and not started anew - and the music
+# play on with the app hidden and the screen off. Three times: the new list
+# handed over as soon as the session says the old one ended, 1 s and 3 s
+# after (within the service's 5 s before it ends: ServicePlan).
+handover_at_list_end() {
+    local dir=$1 delay p1 p2 ended started
+    service_kept "before the handover at the list's end" || return 1
+    for delay in 0 1 3; do
+        say "a list ends, a new one is handed over ${delay} s after: the playback service stays"
+        adb logcat -c
+        start_activity --esa amp.paths "$dir/1-sine.mp3,$dir/3-sine.flac" || return 1
+        wait_for_line "opening 1-sine.mp3 (to play" 15 || { say "the short list was not opened"; return 1; }
+        wait_state 1 20 || { say "the short list did not end"; return 1; }
+        [ "$delay" = 0 ] || sleep "$delay"
+        start_activity --esa amp.paths "$dir/0-long.wav" || return 1
+        wait_state 3 10 || { say "the new list does not play"; return 1; }
+        # (past the 5 s an end waits: a service ended in between is gone by now)
+        sleep 7
+        ended=$(app_log | grep -c "the playback service ends")
+        started=$(app_log | grep -c "the playback service is there")
+        if [ "$ended" != 0 ] || [ "$started" != 0 ]; then
+            say "the playback service ended ($ended) or was started anew ($started) in the handover"
+            app_log | tr -d '\r' | grep -E "playback service|playing: 0 s|tracks so far" | tail -n 10 | sed 's/^/smoke:   /'
+            return 1
+        fi
+        service_kept "after the handover ${delay} s after the list's end" || return 1
+    done
+    say "the handed-over list in the background with the screen off, 20 s"
+    adb shell input keyevent KEYCODE_HOME
+    sleep 3
+    p1=$(played)
+    adb shell input keyevent KEYCODE_SLEEP
+    sleep 20
+    wait_state 3 5 || { say "not playing with the screen off after the handover"; return 1; }
+    p2=$(played)
+    say "after the handover, the screen off: ${p1:-?} s -> ${p2:-?} s into the track"
+    [ "${p2:-0}" -gt "${p1:-0}" ] || { say "the position did not go on with the screen off after the handover"; service_kept "the screen off after the handover"; return 1; }
+    service_kept "the screen off after the handover" || return 1
+    adb shell input keyevent KEYCODE_WAKEUP
+    sleep 1
+    adb shell input keyevent 82
+    healthy "the handover at the list's end" || return 1
+}
+
 # The loops, the music, the destroyed activity, the monkey: with the
 # renderer that passed.
 stress() {
@@ -732,6 +814,7 @@ PY
     p1=$(played)
     say "60 s in the background: playing, ${p1:-?} s into the track"
     [ "${p1:-0}" -ge 45 ] || { say "the position did not go on in the background"; return 1; }
+    service_kept "60 s in the background" || return 1
     healthy "60 s in the background" || return 1
 
     say "the screen off, 20 s"
@@ -741,11 +824,15 @@ PY
     wait_state 3 5 || { say "not playing with the screen off"; return 1; }
     p2=$(played)
     say "the screen off: playing, ${p2:-?} s into the track"
-    [ "${p2:-0}" -gt "${p1:-0}" ] || { say "the position did not go on with the screen off"; return 1; }
+    [ "${p2:-0}" -gt "${p1:-0}" ] || { say "the position did not go on with the screen off"; service_kept "the screen off"; return 1; }
+    service_kept "the screen off" || return 1
     adb shell input keyevent KEYCODE_WAKEUP
     sleep 1
     adb shell input keyevent 82
     healthy "the screen off" || return 1
+
+    handover_at_list_end "$dir" || return 1
+    [ "$(app_pid)" = "$pid" ] || { say "the process changed in the handover at the list's end"; gone_why; return 1; }
 
     say "media keys, the app in the background"
     adb shell input keyevent KEYCODE_HOME

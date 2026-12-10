@@ -82,6 +82,8 @@ final class Bridge {
     static final int MEDIA_FORWARD = 7;
     static final int MEDIA_REWIND = 8;
     static final int MEDIA_SEEK_TO = 9;
+    /** Not the user's: Android refused the playback service - paused, the status says why. */
+    static final int MEDIA_PAUSE_REFUSED = 10;
 
     private static final int REQUEST_FOLDER = 4201;
     private static final int REQUEST_FILES = 4202;

@@ -10,7 +10,8 @@
 #      be reviewed (docs/ARCHITECTURE.md, "Supply chain");
 #   4. the build as F-Droid's recipe makes it (its prebuild: no mirror of
 #      Maven Central), with that verification on;
-#   5. the Gradle wrapper's distribution checksum is services.gradle.org's.
+#   5. the Gradle wrapper's distribution checksum is services.gradle.org's;
+#   6. the Java side's tests that need no device (scripts/ci/java-tests.sh).
 #
 # A failing step leaves the reason as an annotation of the job
 # (scripts/ci/lib.sh).
@@ -57,6 +58,7 @@ if [ ! -f android/gradle/verification-metadata.xml ] && [ "${AMP_WRITE_VERIFICAT
 fi
 
 step "No network code in the Android build (cargo tree)" offline_crates
+step "The Java side's tests on the JVM (scripts/ci/java-tests.sh)" bash scripts/ci/java-tests.sh
 step "The Rust side for Android (clippy, no warnings)" clippy
 step "Debug APK (arm64-v8a and x86_64)" gradle_retrying -p android assembleDebug
 step "What is in the APK" inspect

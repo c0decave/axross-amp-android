@@ -100,6 +100,14 @@ public final class MainActivity extends NativeActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // (in front: a moment Android 12+ allows the playback service to
+        // start in - music that plays without it gets it now)
+        PlaybackService.shown(this);
+    }
+
+    @Override
     protected void onPause() {
         if (isChangingConfigurations()) {
             shownAtChange = true;
