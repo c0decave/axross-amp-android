@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **serde_json 1.0.157** (RUSTSEC-2026-0649, RUSTSEC-2026-0650) and
+  **serde 1.0.228** (with serde_core and serde_derive; 1.0.229 was yanked
+  on crates.io): the supply-chain gate refuses serde_json 1.0.154 now.
+  Neither advisory reaches the app (it does not turn `raw_value` on). The
+  player library moves to axross-amp 0.17.4 (the release tag `v0.17.4`),
+  whose reviewed baseline accepts both - a young serde_json release, taken
+  after a review of the whole 1.0.154..1.0.157 diff. Nothing the app uses
+  of the player changed: 0.17.3 and 0.17.4 changed the desktop's window,
+  updater, covers cache and Quit, none of them built here.
+
 ## 0.1.2 - 2026-12-04
 
 For F-Droid: a build anyone can repeat byte for byte, and the store texts;

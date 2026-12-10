@@ -71,9 +71,10 @@ cargo test --lib                               # the unit tests
   (`axross-amp/security/cargo_baseline/`) comes from the same commit, and
   `scripts/check_pins.py` checks that `Cargo.lock` holds no crate the desktop's
   does not.
-- **Now**: it points at axross-amp's release tag `v0.17.2`: no network code in
+- **Now**: it points at axross-amp's release tag `v0.17.4`: no network code in
   the Android build (`ureq`, internet radio and the updater are desktop only),
-  and pin-project-lite 0.2.19 in its lock and baseline.
+  pin-project-lite 0.2.19, serde_json 1.0.157 and serde 1.0.228 in its lock
+  and baseline.
 - **Releases**: a release of this app points it at a tag of axross-amp, so
   F-Droid fetches the same commit.
 
