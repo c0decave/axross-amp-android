@@ -124,26 +124,21 @@ Binaries: https://github.com/c0decave/axross-amp-android/releases/download/v%v/a
 AllowedAPKSigningKeys: 914f2e01954356f9a8c463512779cbd2ad21d0de7cb3c6ef068de06426978d2a
 ```
 
-How close we are (not measured yet - that needs two builds in CI, see
-[reproducible.yml](reproducible.yml), a workflow draft not yet in
-`.github/`):
+Where it stands (2026-12-13; [PACKAGING.md](../../PACKAGING.md), "Reproducible
+builds", is kept current):
 
-- Java and the APK's packing (AGP 8.13, zip times fixed): reproducible.
-- The NDK, cargo-ndk and Gradle are pinned. Rust is not: CI installs the
-  current stable. A `rust-toolchain.toml` pinning the version is needed.
-- Paths: the Rust library carries the build's absolute paths (panic
-  locations of the crates in `~/.cargo/registry`, and of the app's own
-  source). F-Droid builds in `/home/vagrant/build/io.github.c0decave.axrossamp`,
-  CI in `/home/runner/work/...`. Fix: `--remap-path-prefix` for the
-  checkout and for `CARGO_HOME` in the Rust flags the Gradle task passes
-  (after checking how cargo-ndk 4 combines them with its own), or cargo's
-  `trim-paths` once it is stable.
-- `SOURCE_DATE_EPOCH`: F-Droid sets it from the commit; nothing in the
-  build reads the time as far as known.
-- libopus (C, built by cmake through opusic-sys): `-ffile-prefix-map` may be
-  needed for the same path reason.
-- The licence assets (THIRD_PARTY_LICENSES.md) are files of the commit:
-  reproducible.
+- Rust (`rust-toolchain.toml`, 1.100.0), the NDK, cargo-ndk and Gradle are
+  pinned; absolute paths are remapped in the Rust (`--remap-path-prefix`)
+  and C (`-ffile-prefix-map`) parts; no debug info in the release.
+- CI builds the unsigned release APK twice, from clean clones in different
+  folders with different Cargo homes, and fails unless they are the same
+  bytes (`scripts/ci/reproducible.sh twice`).
+- A release is published only when a clean rebuild equals the signed APK but
+  for its signature (`scripts/ci/reproducible.sh against`, apksigcopier);
+  v0.1.2 passed.
+- Not yet: a rebuild on F-Droid's build server compared with a release.
+  [reproducible.yml](reproducible.yml) is an older draft of the same check,
+  superseded by `scripts/ci/reproducible.sh`.
 
 ## B. Our own repository (c0decave/fdroid)
 
