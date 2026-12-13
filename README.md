@@ -68,4 +68,5 @@ First run:
 
 - Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)); third parties: [THIRD_PARTY.md](THIRD_PARTY.md)
   (also in the APK, under `assets/licenses/`).
+- Building from source, F-Droid, reproducible builds: [PACKAGING.md](PACKAGING.md).
 - Bugs and reports from phones: [GitHub issues](https://github.com/c0decave/axross-amp-android/issues).
