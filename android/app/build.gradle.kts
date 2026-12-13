@@ -175,11 +175,11 @@ if (!project.hasProperty("skipCargo")) {
 
 // -- the licences ------------------------------------------------------------------------------
 //
-// What the APK is built from comes with it: this project's licence, its notes
+// What the APK is built from comes with it: this project's licence and notice, its notes
 // on third parties and the licence texts of every crate linked in, as
 // assets/licenses/ in the APK.
 val licenseAssets = tasks.register<Copy>("licenseAssets") {
-    from(File(crateDir, "LICENSE"), File(crateDir, "THIRD_PARTY.md"), File(crateDir, "THIRD_PARTY_LICENSES.md"))
+    from(File(crateDir, "LICENSE"), File(crateDir, "NOTICE"), File(crateDir, "THIRD_PARTY.md"), File(crateDir, "THIRD_PARTY_LICENSES.md"))
     into(layout.buildDirectory.dir("licenses/licenses"))
 }
 

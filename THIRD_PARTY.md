@@ -1,6 +1,7 @@
 # Third parties
 
-axross-amp-android itself is Apache-2.0 ([LICENSE](LICENSE)).
+axross-amp-android itself is Apache-2.0 ([LICENSE](LICENSE), the copyright
+line in [NOTICE](NOTICE)).
 
 ## What is in the APK
 

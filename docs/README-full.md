@@ -208,7 +208,7 @@ The full list: [CI.md](CI.md#what-is-verified).
 
 ## Licence
 
-Apache-2.0, as axross-amp ([LICENSE](../LICENSE)). Third parties:
+Apache-2.0, as axross-amp ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). Third parties:
 [THIRD_PARTY.md](../THIRD_PARTY.md) and the full texts in
 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md); both are also in the APK,
 under `assets/licenses/`.

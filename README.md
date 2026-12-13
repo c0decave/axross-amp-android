@@ -66,6 +66,6 @@ First run:
 
 ## Licence and support
 
-- Apache-2.0 ([LICENSE](LICENSE)); third parties: [THIRD_PARTY.md](THIRD_PARTY.md)
+- Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)); third parties: [THIRD_PARTY.md](THIRD_PARTY.md)
   (also in the APK, under `assets/licenses/`).
 - Bugs and reports from phones: [GitHub issues](https://github.com/c0decave/axross-amp-android/issues).

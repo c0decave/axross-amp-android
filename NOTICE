@@ -1,0 +1,8 @@
+axross-amp-android
+Copyright 2026 Marco Lux
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The APK also contains axross-amp (Apache-2.0, the axross-amp submodule) and
+the Rust crates, C code and fonts listed in THIRD_PARTY.md and
+THIRD_PARTY_LICENSES.md, under their own licences.
