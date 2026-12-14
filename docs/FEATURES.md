@@ -24,7 +24,7 @@ As built; to be confirmed on phones.
 | **About** | links open in the browser, only when tapped; the app itself has no network permission |
 | **Screen stays on** | while music plays |
 | **Lifecycle** | hidden, the picture stops and the music plays on; paused and hidden for a minute, the sound output closes until the next play |
-| **Audio focus** | a call or another player pauses; a short interruption ends where it began; pulling the headphones out pauses |
+| **Audio focus** | a call or another player pauses; a short interruption (a call, an alarm: up to 10 minutes) ends where it began - the music plays on by itself, also in the background; pulling the headphones out pauses |
 | **A save before every end** | the player saves where it is before its process ends (also when the task is swiped away), waiting at most 200 ms |
 
 ## What does not work yet

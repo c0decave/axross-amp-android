@@ -144,7 +144,10 @@ Java's side (framework classes only, no AndroidX): `Playback` holds one
 `MediaSession` for the process and builds the `MediaStyle` notification;
 `PlaybackService` is a foreground service of the type mediaPlayback while
 music plays (out of the foreground, its notification dismissable, while
-paused; ended 5 s after nothing is left to play - unless music plays again
+paused - but in the foreground for up to 10 minutes while paused only for
+a moment, a call or an alarm having the sound: Android 12+ does not let a
+service back into the foreground from the background, and the music is to
+play on by itself; ended 5 s after nothing is left to play - unless music plays again
 in that time, a new list handed over as the old one ended: then the same
 service plays on - or when the notification is swiped away);
 `MediaActions` takes the notification's buttons as broadcasts (they work

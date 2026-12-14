@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **Music plays on after a call or an alarm** (review 2026-12-14). When
+  another app took the sound for a moment the music paused - and stayed
+  paused: the audio focus was given up on that pause, and an app that gives
+  its request up is never told that the focus is free again. And had it
+  been told, Android 12+ would have refused the playback service its way
+  back into the foreground from the background ("Paused: Android did not
+  let the music play on"), because a paused service leaves the foreground.
+  Now a pause for a moment keeps the focus asked for; the system is told
+  "paused, to play on" (the 7th field of the playback line), and the
+  service stays in the foreground through it, for at most 10 minutes
+  (`ServicePlan.HOLD_MS`; a longer call ends as a pause does). When the
+  focus is back the player's thread is woken at once - also when the
+  engine rested meanwhile (hidden and paused for a minute), which gets a
+  new engine at the place it was. The user's own pause in such a moment
+  stands, and gives the focus up as before. Tested in the player's unit
+  test (the focus's calls recorded on the host), in `ServicePlanTest`, and
+  in the smoke test: the focus lost and back with the app in the
+  background (told to the debug APK by a broadcast only the shell may
+  send), the service's foreground checked in between, then a call of the
+  emulator's own.
+- A document's URI no longer goes to a release's log when a provider gives
+  no name for it (a debug build's line only, as elsewhere).
 - **Music handed over as a list ends plays on in the background** (CI run
   48647501898, API 34): a new list handed over right as the old one ended
   left the playback service ended - "stopped" ended it at once, and the

@@ -66,6 +66,7 @@ public final class MainActivity extends NativeActivity {
         bridge.catchMediaKeys();
         bridge.reportLastExit();
         bridge.testTracks(getIntent());
+        bridge.testFocus();
         cancelPlayOn();
         resumeIfAsked(getIntent());
     }

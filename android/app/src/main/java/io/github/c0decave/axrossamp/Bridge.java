@@ -179,6 +179,46 @@ final class Bridge {
         event(EVENT_PICKED, paths.length, 0, picks.incrementAndGet(), paths.length, out.toString());
     }
 
+    /** The debug build's test broadcast: a change of the audio focus, told. */
+    static final String TEST_FOCUS = "io.github.c0decave.axrossamp.debug.TEST_FOCUS";
+
+    /**
+     * Debug builds only: the emulator's test tells the player a change of
+     * the audio focus (`am broadcast -a ...TEST_FOCUS --ei change -2`, then
+     * 1) with the app in the background - what a call does, which no test
+     * can make there for certain. What Android then does to the playback
+     * service is the real thing. Only the shell may send it (DUMP); a
+     * release registers nothing.
+     */
+    void testFocus() {
+        if (!debuggable) {
+            return;
+        }
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                int change = intent.getIntExtra("change", 0);
+                if (change == AudioManager.AUDIOFOCUS_GAIN || change == AudioManager.AUDIOFOCUS_LOSS
+                        || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    Log.i(TAG, "test focus: " + change);
+                    event(EVENT_AUDIO_FOCUS, change, 0, 0, 0, null);
+                }
+            }
+        };
+        Context app = activity.getApplicationContext();
+        IntentFilter filter = new IntentFilter(TEST_FOCUS);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                app.registerReceiver(receiver, filter, android.Manifest.permission.DUMP, null,
+                        Context.RECEIVER_EXPORTED);
+            } else {
+                app.registerReceiver(receiver, filter, android.Manifest.permission.DUMP, null);
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "no test focus receiver: " + e);
+        }
+    }
+
     // -- the watchdog -------------------------------------------------------------------------
 
     private volatile long beat = SystemClock.uptimeMillis();
@@ -709,7 +749,7 @@ final class Bridge {
                 return cursor.getString(0);
             }
         } catch (RuntimeException e) {
-            Log.w(TAG, "no name for " + uri + ": " + e);
+            Log.w(TAG, "no name for " + (debuggable ? uri : "a document") + ": " + e.getClass().getSimpleName());
         }
         String last = uri.getLastPathSegment();
         return last == null ? "track" : last;

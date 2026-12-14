@@ -159,6 +159,66 @@ public final class ServicePlanTest {
         check(!plan.wanted(), "its onStartCommand, later: not wanted, it ends");
     }
 
+    /**
+     * Review 2026-12-14: a call or an alarm takes the sound for a moment.
+     * Paused as any pause, the service left the foreground - and Android
+     * 12+ refused it the way back when the music was to play on. Paused
+     * for a moment only, it stays in the foreground.
+     */
+    static void pausedForAMomentStaysInTheForeground() {
+        ServicePlan plan = playing();
+        Step got = plan.follow(PAUSED, true);
+        check(got == Step.HOLD, "paused for a moment: the service holds its foreground, " + got + " came");
+        check(plan.holding(), "holding");
+        int token = plan.holdToken();
+        check(plan.follow(PAUSED, true) == Step.NOTHING, "told again: the one hold");
+        check(plan.holdToken() == token, "its token kept");
+        check(plan.follow(PLAYING, false) == Step.FOREGROUND, "the sound is back: the same service, never left");
+        check(!plan.holding(), "no hold while it plays");
+        check(!plan.holdDue(token), "the hold's timer finds music: nothing");
+        check(plan.wanted(), "the service is there");
+    }
+
+    /** A moment that becomes long, or the user's own pause in it: out of the foreground. */
+    static void aHoldEndsInItsTimeOrWithTheUsersPause() {
+        ServicePlan plan = playing();
+        check(plan.follow(PAUSED, true) == Step.HOLD, "a hold");
+        int first = plan.holdToken();
+        check(plan.follow(PAUSED, false) == Step.BACKGROUND, "the user's pause in it: out of the foreground");
+        check(!plan.holding(), "no hold any more");
+        check(!plan.holdDue(first), "its timer: nothing");
+        check(plan.follow(PLAYING, false) == Step.FOREGROUND, "played");
+        check(plan.follow(PAUSED, true) == Step.HOLD, "another hold");
+        int second = plan.holdToken();
+        check(first != second, "each hold its own token");
+        check(!plan.holdDue(first), "the first hold's timer: nothing");
+        check(plan.holdDue(second), "its time: out of the foreground now");
+        check(!plan.holdDue(second), "once");
+        check(plan.wanted(), "the service stays, as for a pause");
+        // (stopped in a hold: the end waits as ever, the hold is over)
+        check(plan.follow(PLAYING, false) == Step.FOREGROUND, "played");
+        check(plan.follow(PAUSED, true) == Step.HOLD, "a hold");
+        int third = plan.holdToken();
+        check(plan.follow(STOPPED, false) == Step.END_LATER, "stopped: the end waits");
+        check(!plan.holdDue(third), "no hold");
+        // (swiped away, destroyed, refused: no hold left behind)
+        plan = playing();
+        check(plan.follow(PAUSED, true) == Step.HOLD, "a hold");
+        check(plan.dismissed(PAUSED), "swiped away: the service ends");
+        check(!plan.holding(), "and no hold");
+        plan = playing();
+        check(plan.follow(PAUSED, true) == Step.HOLD, "a hold");
+        plan.destroyed();
+        check(!plan.holding() && !plan.holdDue(plan.holdToken()), "destroyed: no hold");
+        // (no service: nothing to hold)
+        plan = new ServicePlan();
+        check(plan.follow(PAUSED, true) == Step.NOTHING, "no service: nothing");
+        check(!plan.holding(), "and no hold");
+        // (a pause that is no moment: as before)
+        plan = playing();
+        step(plan, PAUSED, Step.BACKGROUND, "a plain pause: out of the foreground");
+    }
+
     public static void main(String[] args) {
         aHandoverAtTheListsEndKeepsTheService();
         anEndInItsTimeAndANewStartAfter();
@@ -169,6 +229,8 @@ public final class ServicePlanTest {
         aRefusedReturnKeepsTheService();
         destroyedOrDismissed();
         stoppedBeforeTheServiceCame();
+        pausedForAMomentStaysInTheForeground();
+        aHoldEndsInItsTimeOrWithTheUsersPause();
         System.out.println("ServicePlanTest: " + checks + " checks held");
     }
 }

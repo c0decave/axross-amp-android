@@ -85,6 +85,15 @@ impl Transport {
         self.wanted().playing
     }
 
+    /// Paused for a moment only - another app took the sound for now (a
+    /// call, an alarm) - and to play on when it gives it back: the audio
+    /// focus is kept asked for (who gives it up is not told when it is
+    /// free again) and the playback service stays in the foreground.
+    pub fn resume_pending(&self) -> bool {
+        let wanted = self.wanted();
+        !wanted.playing && wanted.resume
+    }
+
     /// The user's play.
     pub fn play(&self) {
         let mut wanted = self.wanted();

@@ -37,6 +37,24 @@ pub const SAVE_EVERY: Duration = Duration::from_secs(15);
 /// Hidden and paused this long: the engine ends, its output stream closed.
 pub const ENGINE_REST: Duration = Duration::from_secs(60);
 
+/// [`ENGINE_REST`], or what a test set instead of it.
+fn engine_rest() -> Duration {
+    #[cfg(test)]
+    {
+        let ms = tests_rest::REST_MS.load(std::sync::atomic::Ordering::Relaxed);
+        if ms > 0 {
+            return Duration::from_millis(ms);
+        }
+    }
+    ENGINE_REST
+}
+
+#[cfg(test)]
+mod tests_rest {
+    /// The tests' own time to the engine's rest, in ms (0: [`super::ENGINE_REST`]).
+    pub static REST_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+}
+
 /// What the screen sends.
 #[derive(Debug)]
 pub enum Cmd {
@@ -135,6 +153,7 @@ impl Handle {
             saved: None,
             focus_asked: false,
             was_wanted: false,
+            was_holding: false,
         };
         thread.restore();
         let _ = std::thread::Builder::new()
@@ -313,6 +332,8 @@ struct Thread {
     focus_asked: bool,
     /// Whether music was wanted at the last look (a change is saved).
     was_wanted: bool,
+    /// Paused for a moment at the last look (the focus kept asked for).
+    was_holding: bool,
 }
 
 impl Thread {
@@ -367,7 +388,7 @@ impl Thread {
         } else if self.player.transport.wants_playing() {
             SAVE_EVERY
         } else if self.hidden && !self.resting && self.paused_since.is_some() {
-            ENGINE_REST
+            engine_rest()
         } else {
             Duration::from_secs(3600)
         }
@@ -383,7 +404,12 @@ impl Thread {
         }
         // (a command after the engine rested: a new one first - playing
         // at once if that is what the command asks)
-        if self.resting && !matches!(cmd, Cmd::Shown(_)) {
+        // (a pause the interrupt hook made, or the focus back with nothing
+        // to play on: no engine is woken for it)
+        let idle_focus = matches!(cmd, Cmd::System(ToPlayer::Paused))
+            || (matches!(cmd, Cmd::System(ToPlayer::FocusBack))
+                && !self.player.transport.wants_playing());
+        if self.resting && !matches!(cmd, Cmd::Shown(_)) && !idle_focus {
             let play = matches!(
                 cmd,
                 Cmd::Play
@@ -392,7 +418,10 @@ impl Thread {
                         platform::MEDIA_PLAY | platform::MEDIA_TOGGLE,
                         _
                     ))
-            );
+            ) || (matches!(cmd, Cmd::System(ToPlayer::FocusBack))
+                // (the focus back after a long moment - a call: the
+                // interrupt hook's "play" went to the engine that rested)
+                && self.player.transport.wants_playing());
             self.resting = false;
             self.player.new_engine(play);
             platform::log_line("a new engine after the rest");
@@ -446,6 +475,9 @@ impl Thread {
             }
             // (answered above)
             Cmd::System(ToPlayer::SaveNow) => {}
+            // (the engine plays on already - the interrupt hook's doing;
+            // what follows is `after`'s: the focus, the system told)
+            Cmd::System(ToPlayer::FocusBack | ToPlayer::Paused) => {}
             Cmd::System(ToPlayer::Focus(granted)) => {
                 if !granted && p.transport.wants_playing() {
                     p.pause();
@@ -464,14 +496,20 @@ impl Thread {
             self.player.status.clear();
         }
         // (the focus is asked for when music is to play; given up on a
-        // pause)
-        if wanted && !self.focus_asked {
+        // pause - but not on a pause for a moment, while another app has
+        // the sound for now: an app that gives its request up is not told
+        // when the focus is free again, and the music would never play
+        // on. Playing after such a moment asks again: back by itself it
+        // is granted at once, pressed during a call it is refused)
+        let holding = self.player.transport.resume_pending();
+        if wanted && (!self.focus_asked || self.was_holding) {
             self.focus_asked = true;
             platform::ask_audio_focus();
-        } else if !wanted && self.focus_asked {
+        } else if !wanted && !holding && self.focus_asked {
             self.focus_asked = false;
             platform::abandon_audio_focus();
         }
+        self.was_holding = holding;
         // (hidden and paused a while: the engine rests)
         if wanted {
             self.paused_since = None;
@@ -482,7 +520,7 @@ impl Thread {
             && !self.resting
             && self
                 .paused_since
-                .is_some_and(|since| since.elapsed() >= ENGINE_REST)
+                .is_some_and(|since| since.elapsed() >= engine_rest())
         {
             self.save(true);
             self.player.rest_engine();
@@ -527,8 +565,10 @@ impl Thread {
             title: p.title(),
             artist: p.info.artist.clone(),
             album: p.info.album.clone(),
+            hold: state == 2 && p.transport.resume_pending(),
         };
         let changed = now.state != self.told.state
+            || now.hold != self.told.hold
             || now.title != self.told.title
             || now.artist != self.told.artist
             || now.duration_ms != self.told.duration_ms
@@ -782,6 +822,155 @@ mod tests {
         handle.shown(false);
         until("saved", || Saved::load(&dir).is_some_and(|s| s.index == 1));
         platform::clear_player_hook();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What the system was asked since `from` (the host's record).
+    fn calls(from: usize) -> Vec<(i32, String)> {
+        platform::host::CALLS
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())[from..]
+            .to_vec()
+    }
+
+    fn told(from: usize, state: &str, hold: &str) -> bool {
+        calls(from).iter().any(|(what, line)| {
+            *what == platform::CALL_PLAYBACK
+                && line.starts_with(&format!("{state}\t"))
+                && line.ends_with(&format!("\t{hold}"))
+        })
+    }
+
+    fn count(from: usize, call: i32) -> usize {
+        calls(from).iter().filter(|(what, _)| *what == call).count()
+    }
+
+    /// Review 2026-12-14, M1: a call or an alarm takes the sound for a
+    /// moment. The audio focus was given up on that pause - and an app
+    /// that gives its request up is never told that the focus is free
+    /// again: the music did not play on after the call. And the playback
+    /// service left the foreground, where Android 12+ does not let it back
+    /// from the background. Now the focus stays asked for, the system is
+    /// told "paused for a moment" (the service stays), and the music plays
+    /// on when the focus is back - also after the engine rested meanwhile.
+    #[test]
+    fn a_moment_without_the_focus_ends_where_it_began() {
+        let _one_at_a_time = platform::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        const LOST_FOR_NOW: i32 = -2;
+        const BACK: i32 = 1;
+        let dir = std::env::temp_dir().join(format!("axrossamp-focus-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let one = dir.join("1 one.wav");
+        settled(&one, &wav(30));
+        Saved {
+            tracks: vec![Picked {
+                uri: one.to_string_lossy().into_owned(),
+                folder: String::new(),
+                name: "1 one.wav".into(),
+                size: None,
+            }],
+            index: 0,
+            position: 0.0,
+        }
+        .save(&dir)
+        .unwrap();
+        let handle = Handle::start(
+            Places {
+                cache: Some(dir.join("open")),
+                data: Some(dir.clone()),
+            },
+            none,
+            true,
+            || {},
+        );
+        {
+            // (as the screen sets it: the engine is told at once)
+            let transport = handle.transport.clone();
+            platform::set_interrupt_hook(move |what| transport.interrupt(what));
+        }
+        until("restored", || handle.tracks() == 1 && handle.ready());
+        let from = calls(0).len();
+        assert!(handle.toggle());
+        until("playing, the focus asked for", || {
+            handle.transport.wants_playing()
+                && count(from, platform::CALL_REQUEST_FOCUS) == 1
+                && told(from, "3", "0")
+        });
+
+        // a call: paused for a moment - told so, the focus not given up
+        platform::dispatch(platform::EVENT_AUDIO_FOCUS, LOST_FOR_NOW, 0, 0, 0, "");
+        until("paused for a moment, the system told to hold", || {
+            !handle.transport.wants_playing() && told(from, "2", "1")
+        });
+        assert!(handle.transport.resume_pending());
+        assert_eq!(
+            count(from, platform::CALL_ABANDON_FOCUS),
+            0,
+            "the focus was given up on a pause for a moment: it would never come back"
+        );
+
+        // the call ends: it plays on, the focus asked for again (granted)
+        let back = calls(0).len();
+        platform::dispatch(platform::EVENT_AUDIO_FOCUS, BACK, 0, 0, 0, "");
+        until("playing on", || {
+            handle.transport.wants_playing()
+                && handle.playing()
+                && told(back, "3", "0")
+                && count(back, platform::CALL_REQUEST_FOCUS) == 1
+        });
+        assert_eq!(count(from, platform::CALL_ABANDON_FOCUS), 0);
+
+        // a long call with the app hidden: the engine rests meanwhile, and
+        // the music still plays on when the focus is back - within seconds,
+        // not when the player's thread next wakes by itself
+        tests_rest::REST_MS.store(200, std::sync::atomic::Ordering::Relaxed);
+        handle.shown(false);
+        platform::dispatch(platform::EVENT_AUDIO_FOCUS, LOST_FOR_NOW, 0, 0, 0, "");
+        until("paused for a moment again", || {
+            !handle.transport.wants_playing() && handle.transport.resume_pending()
+        });
+        let at = handle.position();
+        let old = handle.shared();
+        std::thread::sleep(Duration::from_millis(600));
+        // (rested: nothing of the old engine plays)
+        assert!(!handle.playing());
+        let back = calls(0).len();
+        platform::dispatch(platform::EVENT_AUDIO_FOCUS, BACK, 0, 0, 0, "");
+        until("playing on with a new engine", || {
+            handle.transport.wants_playing()
+                && !Arc::ptr_eq(&old, &handle.shared())
+                && handle.playing()
+                && told(back, "3", "0")
+        });
+        assert!(
+            handle.position() >= at - 0.5,
+            "it plays on where it was ({at:.1} s), not from the start"
+        );
+        assert_eq!(count(from, platform::CALL_ABANDON_FOCUS), 0);
+
+        // the user's own pause gives the focus up, as before - and during
+        // a moment without it too (nothing plays on by itself then)
+        platform::dispatch(platform::EVENT_AUDIO_FOCUS, LOST_FOR_NOW, 0, 0, 0, "");
+        until("paused for a moment once more", || {
+            handle.transport.resume_pending()
+        });
+        let before = calls(0).len();
+        platform::dispatch(platform::EVENT_MEDIA, platform::MEDIA_PAUSE, 0, 0, 0, "");
+        until("the user's pause: the focus given up, no hold", || {
+            !handle.transport.resume_pending()
+                && count(before, platform::CALL_ABANDON_FOCUS) == 1
+                && told(before, "2", "0")
+        });
+        platform::dispatch(platform::EVENT_AUDIO_FOCUS, BACK, 0, 0, 0, "");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!handle.transport.wants_playing());
+
+        tests_rest::REST_MS.store(0, std::sync::atomic::Ordering::Relaxed);
+        platform::clear_player_hook();
+        platform::set_interrupt_hook(|_| {});
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

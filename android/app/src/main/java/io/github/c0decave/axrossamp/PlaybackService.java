@@ -23,7 +23,10 @@ import android.util.Log;
  * the media session's or notification's command: the cases Android 12+
  * lets an app start a foreground service in) and in the foreground; paused
  * - out of the foreground, its notification stays and can be swiped away
- * (which ends the service); stopped or nothing to play - ended after
+ * (which ends the service) - but paused for a moment only, while a call
+ * or an alarm has the sound, it stays in the foreground for up to
+ * {@link ServicePlan#HOLD_MS}, or Android 12+ would not let the music
+ * play on after it; stopped or nothing to play - ended after
  * {@link ServicePlan#END_DELAY_MS}, so that a new list handed over right
  * at the end of the old one plays on in the same service. A start or a
  * return to the foreground Android refuses pauses the music and says why
@@ -53,8 +56,8 @@ public final class PlaybackService extends Service {
     private boolean ending;
 
     /** On the main thread: the service as the player's state wants it. */
-    static void follow(Context context, int state) {
-        switch (plan.follow(state)) {
+    static void follow(Context context, int state, boolean hold) {
+        switch (plan.follow(state, hold)) {
             case START:
                 start(context);
                 break;
@@ -69,6 +72,17 @@ public final class PlaybackService extends Service {
                     running.show(Playback.PAUSED);
                 }
                 break;
+            case HOLD: {
+                Log.i(TAG, "paused for a moment (another app has the sound): the playback service stays"
+                        + " in the foreground, at most " + ServicePlan.HOLD_MS / 60_000 + " min");
+                int token = plan.holdToken();
+                main.postDelayed(() -> holdIfDue(token), ServicePlan.HOLD_MS);
+                // (none yet: on its way - its onStartCommand finds the hold)
+                if (running != null) {
+                    running.refresh();
+                }
+                break;
+            }
             case END_LATER: {
                 Log.i(TAG, "the music stopped: the playback service stays "
                         + ServicePlan.END_DELAY_MS / 1000 + " s, then goes unless it plays again");
@@ -141,6 +155,18 @@ public final class PlaybackService extends Service {
         Playback.send(Bridge.MEDIA_PAUSE_REFUSED, 0);
     }
 
+    /** A moment that became long: out of the foreground, as any pause. */
+    private static void holdIfDue(int token) {
+        if (!plan.holdDue(token)) {
+            return;
+        }
+        Log.i(TAG, "paused for " + ServicePlan.HOLD_MS / 60_000
+                + " min: the playback service leaves the foreground");
+        if (running != null) {
+            running.show(Playback.PAUSED);
+        }
+    }
+
     private static void endIfDue(int token) {
         if (!plan.endDue(token)) {
             return;
@@ -193,6 +219,9 @@ public final class PlaybackService extends Service {
         if (!wanted) {
             // (asked to end before it was there, or no player at all)
             end();
+        } else if (state == Playback.PAUSED && plan.holding()) {
+            // (paused for a moment: it stays in the foreground, as started)
+            refresh();
         } else if (state == Playback.PAUSED) {
             show(state);
         } else if (state != Playback.PLAYING) {

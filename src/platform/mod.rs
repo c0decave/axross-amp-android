@@ -139,6 +139,14 @@ pub enum ToPlayer {
     Focus(bool),
     /// Save the state at once, then [`saved_now`] (see [`EVENT_SAVE_NOW`]).
     SaveNow,
+    /// The audio focus is back after a moment without it: the interrupt
+    /// hook has asked the engine to play on already - the player's thread
+    /// is woken to follow (an engine that rested meanwhile is made anew).
+    FocusBack,
+    /// The interrupt hook paused the engine (the focus lost, the
+    /// headphones pulled): the player's thread is woken to follow - the
+    /// system told, the focus kept or given up - whatever the engine says.
+    Paused,
 }
 
 /// How many times the player has saved on [`ToPlayer::SaveNow`].
@@ -191,6 +199,11 @@ pub struct Playback {
     pub title: String,
     pub artist: String,
     pub album: String,
+    /// Paused for a moment only (another app has the sound for now) and to
+    /// play on by itself: the playback service stays in the foreground -
+    /// out of it, Android 12 and later refuse it the way back from the
+    /// background, and the music would not play on.
+    pub hold: bool,
 }
 
 impl Playback {
@@ -198,13 +211,14 @@ impl Playback {
     pub fn to_line(&self) -> String {
         let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
         format!(
-            "{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
             self.state,
             self.position_ms,
             self.duration_ms,
             clean(&self.title),
             clean(&self.artist),
-            clean(&self.album)
+            clean(&self.album),
+            u8::from(self.hold)
         )
     }
 }
@@ -334,6 +348,11 @@ pub fn dispatch(kind: i32, a: i32, b: i32, c: i32, d: i32, text: &str) {
                 FOCUS_LOSS_TRANSIENT_CAN_DUCK => return,
                 _ => return,
             };
+            log_line(match what {
+                Interrupt::FocusLostForNow => "audio focus: lost for a moment",
+                Interrupt::FocusBack => "audio focus: back",
+                _ => "audio focus: lost",
+            });
             (Event::Interrupted(what), Some(what))
         }
         EVENT_NOISY => (Event::Interrupted(Interrupt::Noisy), Some(Interrupt::Noisy)),
@@ -355,6 +374,13 @@ pub fn dispatch(kind: i32, a: i32, b: i32, c: i32, d: i32, text: &str) {
         if let (Some(what), Some(hook)) = (interrupt, hub.interrupt.as_ref()) {
             hook(what);
         }
+    }
+    // (the hook asked the engine to play on; the player's thread, which
+    // may wait for an hour while nothing plays, follows now)
+    match interrupt {
+        Some(Interrupt::FocusBack) => to_player(ToPlayer::FocusBack),
+        Some(_) => to_player(ToPlayer::Paused),
+        None => {}
     }
     push(event);
 }
@@ -568,6 +594,11 @@ mod tests {
         assert_eq!(
             *got.lock().unwrap(),
             [
+                // (the interrupts: the player's thread is woken to follow)
+                ToPlayer::Paused,
+                ToPlayer::FocusBack,
+                ToPlayer::Paused,
+                ToPlayer::Paused,
                 ToPlayer::Media(MEDIA_NEXT, 0),
                 ToPlayer::Media(MEDIA_SEEK_TO, 12_000),
                 ToPlayer::Media(MEDIA_PAUSE, 0),
@@ -581,9 +612,20 @@ mod tests {
                 title: "A\ttitle".into(),
                 artist: "Someone".into(),
                 album: String::new(),
+                hold: false,
             }
             .to_line(),
-            "3\t1500\t200000\tA title\tSomeone\t"
+            "3\t1500\t200000\tA title\tSomeone\t\t0"
+        );
+        // (paused for a moment, to play on: the service is to stay)
+        assert!(
+            Playback {
+                state: 2,
+                hold: true,
+                ..Playback::default()
+            }
+            .to_line()
+            .ends_with("\t1")
         );
     }
 }

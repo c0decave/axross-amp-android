@@ -729,6 +729,100 @@ handover_at_list_end() {
     healthy "the handover at the list's end" || return 1
 }
 
+# A change of the audio focus told to the debug APK (Bridge.testFocus: a
+# broadcast only the shell may send): -2 lost for a moment, 1 back.
+test_focus() {
+    adb shell am broadcast -a io.github.c0decave.axrossamp.debug.TEST_FOCUS -p "$PACKAGE" \
+        --ei change "$1" </dev/null >/dev/null 2>&1
+}
+
+# A call or an alarm takes the sound for a moment while the app is in the
+# background: the music pauses and plays on by itself after it. For that
+# the playback service must stay in the foreground through the pause - out
+# of it, Android 12+ refuses it the way back from the background, and the
+# music stayed paused ("Android did not let the music play on"). First
+# told to the app, so that it is checked for certain; then with a call of
+# the emulator's own, where its telephony takes the audio focus.
+focus_for_a_moment() {
+    local waited took before
+    say "the sound taken for a moment with the app in the background: paused, then playing on by itself"
+    adb shell input keyevent KEYCODE_HOME
+    sleep 3
+    wait_state 3 10 || { say "not playing before the moment without the focus"; return 1; }
+    service_kept "before the moment without the focus" || return 1
+    test_focus -2
+    wait_state 2 6 || { say "the focus lost for a moment did not pause the music"; return 1; }
+    # (longer than the 5 s after which a start from the background is no
+    # longer one "just after the app was in front")
+    sleep 12
+    if ! service_foreground; then
+        say "paused for a moment: the playback service left the foreground (Android 12+ does not let it back from the background)"
+        return 1
+    fi
+    test_focus 1
+    if ! wait_state 3 8; then
+        say "the focus is back: the music does not play on"
+        refusals | sed 's/^/smoke:   /'
+        return 1
+    fi
+    sleep 4
+    [ "$(session_state)" = 3 ] || { say "the music stopped again after the focus came back: state $(session_state)"; refusals | sed 's/^/smoke:   /'; return 1; }
+    service_kept "after the moment without the focus" || return 1
+    say "a moment without the focus: paused, the service kept in the foreground, played on"
+
+    # the user's own pause in such a moment stands: nothing plays on
+    test_focus -2
+    wait_state 2 6 || { say "the focus lost for a moment did not pause the music (second time)"; return 1; }
+    media_key KEYCODE_MEDIA_PAUSE
+    test_focus 1
+    sleep 4
+    [ "$(session_state)" = 2 ] || { say "the focus back after the user's own pause: state $(session_state), not paused"; return 1; }
+    media_key KEYCODE_MEDIA_PLAY
+    wait_state 3 8 || { say "the play key did not play after the user's pause in a moment without the focus"; return 1; }
+    service_kept "after the user's pause in a moment without the focus" || return 1
+
+    # a real call (the emulator's console): where its telephony takes the
+    # audio focus for the ringing, the same must hold
+    say "a call of the emulator's: ringing for 8 s, then gone"
+    before=$(app_log | grep -c "audio focus: lost")
+    "$ADB_BIN" emu gsm call 5550123 </dev/null >/dev/null 2>&1
+    waited=0
+    took=""
+    while [ "$waited" -lt 12 ]; do
+        if [ "$(app_log | grep -c "audio focus: lost")" -gt "$before" ]; then
+            took=$(app_log | tr -d '\r' | grep "audio focus: lost" | tail -n 1 | sed 's/.*audio focus: //')
+            break
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    sleep 8
+    "$ADB_BIN" emu gsm cancel 5550123 </dev/null >/dev/null 2>&1
+    case "$took" in
+        "lost for a moment")
+            if ! wait_state 3 15; then
+                say "after the call the music does not play on"
+                refusals | sed 's/^/smoke:   /'
+                return 1
+            fi
+            service_kept "after the call" || return 1
+            say "the call: paused for it, played on after it"
+            ;;
+        "")
+            say "(the emulator's call took no audio focus on API $API: only the told change was checked)"
+            ;;
+        *)
+            # (taken for good: paused like for any other player, by design)
+            say "(the emulator's call took the audio focus for good on API $API: the music stays paused; played again)"
+            media_key KEYCODE_MEDIA_PLAY
+            ;;
+    esac
+    sleep 2
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS </dev/null >/dev/null 2>&1
+    [ "$(session_state)" = 3 ] || { media_key KEYCODE_MEDIA_PLAY; wait_state 3 8 || { say "not playing after the call step"; return 1; }; }
+    healthy "a moment without the focus" || return 1
+}
+
 # The loops, the music, the destroyed activity, the monkey: with the
 # renderer that passed.
 stress() {
@@ -832,6 +926,7 @@ PY
     healthy "the screen off" || return 1
 
     handover_at_list_end "$dir" || return 1
+    focus_for_a_moment || return 1
     [ "$(app_pid)" = "$pid" ] || { say "the process changed in the handover at the list's end"; gone_why; return 1; }
 
     say "media keys, the app in the background"

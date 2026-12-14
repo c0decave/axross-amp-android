@@ -25,7 +25,10 @@ package io.github.c0decave.axrossamp;
  *   is paused and the user told why - a player playing on into a frozen
  *   process is what must not be;
  * - the activity shown again with music playing and no service: started
- *   then ({@link #shown}), where Android allows it.
+ *   then ({@link #shown}), where Android allows it;
+ * - paused for a moment only, to play on by itself (a call, an alarm):
+ *   the service stays in the foreground ({@link Step#HOLD}) - the way
+ *   back into it from the background is one Android 12+ refuses.
  */
 final class ServicePlan {
     // PlaybackState's states, as the Rust side counts them (Playback's)
@@ -36,6 +39,17 @@ final class ServicePlan {
 
     /** How long the service stays after the music stopped (the list's end, nothing to play). */
     static final long END_DELAY_MS = 5_000;
+
+    /**
+     * How long the service stays in the foreground while the music is
+     * paused for a moment. Out of the foreground, Android 12 and later do
+     * not let it back from the background when the sound is free again
+     * (startForeground is refused there, whatever started the service):
+     * the music would not play on after a call. A moment longer than this
+     * - a long call - ends as a pause does: out of the foreground, and
+     * the return refused is told ({@link #startRefused}).
+     */
+    static final long HOLD_MS = 10 * 60_000;
 
     enum Step {
         /** Nothing for the service (there is none, or it is as it should be). */
@@ -48,6 +62,13 @@ final class ServicePlan {
         BACKGROUND,
         /** End the service after {@link #END_DELAY_MS}: {@link #endDue} with {@link #endToken}. */
         END_LATER,
+        /**
+         * Paused for a moment, to play on by itself (another app has the
+         * sound for now - a call, an alarm): the running service stays in
+         * the foreground, showing "paused"; out of it after
+         * {@link #HOLD_MS}: {@link #holdDue} with {@link #holdToken}.
+         */
+        HOLD,
     }
 
     /** A service is there or on its way, and not asked to end. */
@@ -58,20 +79,47 @@ final class ServicePlan {
     private int endToken;
     /** The last start or return to the foreground was refused, not since made good. */
     private boolean refused;
+    /** In the foreground though paused: the music is to play on by itself (HOLD). */
+    private boolean holding;
+    /** Which hold waits for its time. */
+    private int holdToken;
 
-    /** The player's state changed (or was told again). */
+    /** The player's state changed (or was told again); never paused for a moment only. */
     Step follow(int state) {
+        return follow(state, false);
+    }
+
+    /**
+     * The player's state changed (or was told again).
+     *
+     * @param hold paused for a moment only, to play on by itself (the
+     *     Rust side's "hold": another app has the sound for now)
+     */
+    Step follow(int state, boolean hold) {
         if (state == PLAYING) {
             endPending = false;
+            holding = false;
             return service ? Step.FOREGROUND : Step.START;
         }
         if (!service) {
+            holding = false;
             return Step.NOTHING;
         }
         if (state == PAUSED) {
             endPending = false;
+            if (hold) {
+                if (holding) {
+                    // (told again: the one hold, its time running)
+                    return Step.NOTHING;
+                }
+                holding = true;
+                holdToken++;
+                return Step.HOLD;
+            }
+            holding = false;
             return Step.BACKGROUND;
         }
+        holding = false;
         // (stopped, nothing to play: the end waits - unless one already does)
         if (endPending) {
             return Step.NOTHING;
@@ -79,6 +127,25 @@ final class ServicePlan {
         endPending = true;
         endToken++;
         return Step.END_LATER;
+    }
+
+    /** The token of the hold that waits now. */
+    int holdToken() {
+        return holdToken;
+    }
+
+    /** In the foreground though paused (a service that comes up now stays there). */
+    boolean holding() {
+        return holding;
+    }
+
+    /** The time of the hold with this token has come: true - out of the foreground now. */
+    boolean holdDue(int token) {
+        if (!holding || token != holdToken) {
+            return false;
+        }
+        holding = false;
+        return true;
     }
 
     /** The token of the end that waits now. */
@@ -92,6 +159,7 @@ final class ServicePlan {
             return false;
         }
         endPending = false;
+        holding = false;
         service = false;
         return true;
     }
@@ -120,6 +188,7 @@ final class ServicePlan {
             service = false;
             endPending = false;
         }
+        holding = false;
         refused = true;
     }
 
@@ -140,6 +209,7 @@ final class ServicePlan {
         }
         service = false;
         endPending = false;
+        holding = false;
         return true;
     }
 
@@ -147,6 +217,7 @@ final class ServicePlan {
     void destroyed() {
         service = false;
         endPending = false;
+        holding = false;
     }
 
     /**

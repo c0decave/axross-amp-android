@@ -150,7 +150,11 @@ final class Playback {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** From the Rust side (any thread): "state TAB position TAB length TAB title TAB artist TAB album". */
+    /**
+     * From the Rust side (any thread): "state TAB position TAB length TAB
+     * title TAB artist TAB album TAB hold" - hold 1: paused for a moment
+     * only, to play on by itself (the playback service stays).
+     */
     void update(String line) {
         String[] parts = (line == null ? "" : line).split("\t", -1);
         if (parts.length < 6) {
@@ -209,7 +213,8 @@ final class Playback {
         // (active while there is something to play: a headset's button
         // reaches it, also paused)
         session.setActive(newState != NONE);
-        main.post(() -> PlaybackService.follow(context, newState));
+        boolean hold = parts.length > 6 && "1".equals(parts[6]);
+        main.post(() -> PlaybackService.follow(context, newState, hold));
     }
 
     /**
