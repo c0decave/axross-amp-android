@@ -63,12 +63,14 @@ final class Playback {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     volatile int state = NONE;
-    private long position;
-    private long duration;
-    private long updatedAt;
-    private String title = "";
-    private String artist = "";
-    private String album = "";
+    // (written on the Rust side's thread in update, read on the main
+    // thread for the notification)
+    private volatile long position;
+    private volatile long duration;
+    private volatile long updatedAt;
+    private volatile String title = "";
+    private volatile String artist = "";
+    private volatile String album = "";
     /** Said in the notification instead of the artist (REFUSED), or null. */
     private volatile String note;
 
